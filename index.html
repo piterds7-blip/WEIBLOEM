@@ -1456,8 +1456,8 @@ const mv=id=>$('#'+id)?.value??'';
 R.surowce=()=>{
   const plan=analizaDnia(dzis(),{plan:true}).zuz;
   const wiersze=D.surowce.map((s,i)=>{
-    const stan=stanSurowca(s), prod=zuzycieProdukcjiDzienne(s.id), du=(plan[s.id]||0)+prod, jestProd=s.produkt==='stmr';
-    let wyst=jestProd?'<span class="cichy">rozchód – zakładka Cielaki (wkrótce)</span>':'<span class="cichy">nie w dawkach</span>';
+    const stan=stanSurowca(s), du=plan[s.id]||0, jestProd=s.produkt==='stmr', P=stmrPartiaSkladnika(s.id,stan);
+    let wyst=jestProd?'<span class="cichy">rozchód – zakładka Cielaki (wkrótce)</span>':P?'<span class="cichy">tylko Suchy TMR</span>':'<span class="cichy">nie w dawkach</span>';
     if(du>0){
       const dni=Math.floor(stan*1000/du);
       wyst=stan<=0?'<span class="ostrz">brak na stanie</span>':`<span class="${dni<14?'ostrz':'dobry'}">${dataPL(dataPlus(dzis(),dni))}</span> <span class="cichy">(${dni} d)</span>`;
@@ -1472,8 +1472,8 @@ R.surowce=()=>{
       <td><b class="${stan<0?'ostrz':''}">${fmt(stan,2)}</b><div class="cichy" style="font-size:11.5px">spis ${dataPL(s.stanData)}</div></td>
       <td data-wpis><button class="btn maly" onclick="modalSpis('${s.id}')">Spis</button></td>
       <td data-wpis>${jestProd?`<button class="btn maly" data-zawsze onclick="pokazZakladke('suchytmr')">Produkcja ›</button>`:`<button class="btn maly glowny" onclick="modalDostawa('${s.id}')">+ Dostawa</button>`} ${nDost?`<button class="btn maly" data-zawsze onclick="UI.rozwDost['${s.id}']=!UI.rozwDost['${s.id}'];render()">${rozw?'▾':'▸'} ${nDost}</button>`:''}</td>
-      <td>${fmt(du,0)}${prod>0.5?`<div class="cichy" style="font-size:11.5px" title="średnio z produkcji Suchego TMR z ostatnich 30 dni">w tym suchy TMR ${fmt(prod,0)}</div>`:''}</td>
-      <td class="l">${wyst}</td>
+      <td>${fmt(du,0)}</td>
+      <td class="l">${wyst}${P?`<div class="cichy" style="font-size:11.5px" title="Składniki Suchego TMR schodzą ze stanu w dniu zapisania partii, nie codziennie">Suchy TMR: ${fmt(P.kg,0)} kg na partię ${fmt(P.kgP,0)} kg · <span class="${P.ile<1?'ostrz':''}">${P.ile<1?'nie starczy na partię':'starczy na '+P.ile+' '+odm(P.ile,'partię','partie','partii')}</span></div>`:''}</td>
       <td><button class="btn ikona usun" onclick="usunSur('${s.id}')" aria-label="Usuń">✕</button></td></tr>`;
     if(rozw && nDost){
       h+=`<tr><td colspan="10" class="l" style="background:var(--pow2)"><table class="t" style="max-width:720px"><thead><tr><th class="l">Data dostawy</th><th>Ilość (t)</th><th class="l">Uwagi</th><th class="l">Wpływ na stan</th><th></th></tr></thead><tbody>
@@ -1484,7 +1484,7 @@ R.surowce=()=>{
     return h;
   }).join('');
   return `<div class="panel"><div class="ph"><h2>Surowce i stany magazynowe</h2>
-      <span class="opis">Stan = spis + dostawy wpisane po spisie − zużycie z dawek zadanych i dodatków ręcznych (dni bez wozów wg planu) ± produkcja Suchego TMR</span>
+      <span class="opis">Stan = spis + dostawy wpisane po spisie − zużycie z dawek zadanych i dodatków ręcznych (dni bez wozów wg planu) − składniki Suchego TMR w dniu zapisania partii · zużycie kg/dzień i „wystarczy do” – tylko z dawek</span>
       <div class="prawo"><button class="btn" data-zawsze onclick="drukujSurowce()">Drukuj</button><button class="btn glowny" onclick="modalNowySur()">+ Surowiec</button></div></div>
     <div class="przewin"><table class="t"><thead><tr><th class="l">Surowiec</th><th class="l">Kategoria</th><th>Cena zł/t</th><th>zł/kg</th><th>Stan (t)</th><th></th><th class="l">Dostawy</th><th>Zużycie<br>kg/dzień</th><th class="l">Wystarczy do</th><th></th></tr></thead>
     <tbody>${wiersze||'<tr><td colspan="10"><div class="pusto"><b>Brak surowców</b>Dodaj pierwszy surowiec przyciskiem „+ Surowiec”.</div></td></tr>'}</tbody></table></div></div>`;
@@ -2880,9 +2880,9 @@ function drukujZuzycie(){
 }
 function drukujSurowce(){
   const plan=analizaDnia(dzis(),{plan:true}).zuz;
-  const w=D.surowce.map(s=>{ const st=stanSurowca(s), du=(plan[s.id]||0)+zuzycieProdukcjiDzienne(s.id), dni=du>0?Math.floor(st*1000/du):null;
-    return `<tr><td class="l">${esc(s.nazwa)}</td><td class="l">${KAT_KR[s.kat]}</td><td>${fmt(s.cenaT,0)}</td><td>${fmt(st,2)}</td><td>${fmt(du,0)}</td><td>${dni==null?'–':st<=0?'brak':dataPL(dataPlus(dzis(),dni))+' ('+dni+' d)'}</td></tr>`; }).join('');
-  drukuj('Stany magazynowe',naglowekDruku('Stany magazynowe surowców',dzis())+`<table><thead><tr><th class="l">Surowiec</th><th class="l">Kategoria</th><th>Cena zł/t</th><th>Stan t</th><th>Zużycie kg/d</th><th>Wystarczy do</th></tr></thead><tbody>${w}</tbody></table>`);
+  const w=D.surowce.map(s=>{ const st=stanSurowca(s), du=plan[s.id]||0, dni=du>0?Math.floor(st*1000/du):null, P=stmrPartiaSkladnika(s.id,st);
+    return `<tr><td class="l">${esc(s.nazwa)}</td><td class="l">${KAT_KR[s.kat]}</td><td>${fmt(s.cenaT,0)}</td><td>${fmt(st,2)}</td><td>${fmt(du,0)}</td><td>${dni==null?'–':st<=0?'brak':dataPL(dataPlus(dzis(),dni))+' ('+dni+' d)'}</td><td>${P?(P.ile<1?'nie starczy':P.ile)+' ('+fmt(P.kg,0)+' kg/partię)':'–'}</td></tr>`; }).join('');
+  drukuj('Stany magazynowe',naglowekDruku('Stany magazynowe surowców',dzis())+`<table><thead><tr><th class="l">Surowiec</th><th class="l">Kategoria</th><th>Cena zł/t</th><th>Stan t</th><th>Zużycie kg/d<br>(dawki)</th><th>Wystarczy do</th><th>Partie Suchego TMR</th></tr></thead><tbody>${w}</tbody></table>`);
 }
 
 /* =====================================================================
@@ -2897,8 +2897,13 @@ function sumaProcStmr(){ return ST().receptura.reduce((a,x)=>a+(+x.proc||0),0); 
 function skladPartii(kg){ return ST().receptura.filter(x=>x.proc>0).map(x=>({s:x.s,proc:+x.proc,kg:Math.round(kg*x.proc/100*10)/10,cenaT:surowiec(x.s)?.cenaT||0})); }
 function kosztSkladu(sklad){ return sklad.reduce((a,x)=>a+(x.kg||0)*(x.cenaT||0)/1000,0); }
 function partieOdNajnowszej(){ return [...ST().partie].sort((a,b)=>b.data.localeCompare(a.data)||(b.ts||0)-(a.ts||0)); }
-// średnie dzienne zużycie składnika na produkcję Suchego TMR z ostatnich dni – do „Zużycie kg/dzień” i „Wystarczy do”
-function zuzycieProdukcjiDzienne(sid,dni=30){ const od=dataPlus(dzis(),-dni), dz=dzis(); let kg=0; (D.suchytmr?.partie||[]).forEach(p=>{ if(p.data>od&&p.data<=dz) (p.sklad||[]).forEach(x=>{ if(x.s===sid) kg+=x.kg||0; }); }); return kg/dni; }
+// Składnik Suchego TMR: ile kg idzie na jedną partię (wielkość domyślna z zakładki Suchy TMR) i na ile partii starczy stan.
+// Składniki schodzą ze stanu jednorazowo w dniu zapisania partii – nie są rozkładane na dni.
+function stmrPartiaSkladnika(sid,stanT){
+  const S=D.suchytmr, kgP=+(S?.domyslnieKg??3500)||0, x=(S?.receptura||[]).find(r=>r.s===sid&&+r.proc>0);
+  if(!x||!(kgP>0)) return null;
+  const kg=kgP*(+x.proc)/100; return {kgP,kg,ile:stanT>0&&kg>0?Math.floor(stanT*1000/kg+1e-9):0};
+}
 function kgPartiiUI(){ return UI.stmrKg ?? ST().domyslnieKg ?? 3500; }
 
 R.suchytmr=()=>{
