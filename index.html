@@ -2060,11 +2060,17 @@ R.woz=()=>{
       </section></div>`;
 };
 // „na 52 szt. (połowa grupy)” – ile sztuk karmi ta ilość TMR w grupie liczonej na sztuki
-function naSzt(C,r){
+// Opis sektora w wozie: na ile sztuk (wirtualnych) liczono kg, ile jest realnych i jaki % dawki z receptury dostaje realna sztuka.
+// % dawki = zadane / plan wozu × sztuki wirtualne / realne (plan wozu jest już liczony na sztuki wirtualne albo kg na sektor).
+function naSzt(C,r,d,k){
   const s=C.sektory[r.sektorId], g=s?C.grupy[s.grupaId]:null, st=statRec(C,g?.recepturaId);
-  if(!s||s.kgWoz!=null||!(st.kg>0)) return '';
+  if(!s||!(st.kg>0)) return '';
+  const ef=efSzt(s), rozne=s.sztuki>0&&Math.abs(ef-s.sztuki)>=0.5;
+  let pd='';
+  if(rozne&&d&&k){ const planK=planWozuSektora(C,d,k,r.sektorId); if(planK>0) pd=`${fmt((r.kg||0)/planK*ef/s.sztuki*100,0)}% dawki`; }
+  if(s.kgWoz!=null) return pd;
   const z=g?.zadania||1, n=Math.round(Math.max(0,(r.kg||0)-st.balot*udzialWGrupie(C,r.sektorId))/st.kg);
-  return `na ${n} szt.${z===2?(s.udzR!=null?` (z ${fmt(efSzt(s),0)} na dobę)`:' (połowa grupy)'):z>2?` (1/${z} grupy)`:''}`;
+  return `na ${n} szt.${rozne?' wirt.':''}${z===2?(s.udzR!=null?` (z ${fmt(ef,0)} na dobę)`:' (połowa grupy)'):z>2?` (1/${z} grupy)`:''}${rozne?` · ${s.sztuki} realnych`:''}${pd?' · '+pd:''}`;
 }
 // Pasek składu wozu: niedojady (pierwsze), świeże składniki w kolejności załadunku, dodatki ręczne
 function segmentyWozu(d,C,k,m,skala,etykiety){
@@ -2088,7 +2094,7 @@ function kartaWozu(d,C,k){
   const plan=k.rozdzial.reduce((a,r)=>{ const s=C.sektory[r.sektorId], g=s?C.grupy[s.grupaId]:null; return a+(s?planWozuSektora(C,d,k,r.sektorId):0); },0);
   const p=plan>0?m.sw/plan*100:null;
   const mozna=poziom('woz')>=2&&!UI.numWozy;
-  const linie=(m.ndN>0?`<div class="kl kl-ndp"><span>♻ Niedojady <span class="cichy">– wsypać jako pierwsze</span></span><b>${fmt(m.ndN,0)} kg</b></div>`:'')+k.rozdzial.map(r=>{ const s=C.sektory[r.sektorId], ns=naSzt(C,r);
+  const linie=(m.ndN>0?`<div class="kl kl-ndp"><span>♻ Niedojady <span class="cichy">– wsypać jako pierwsze</span></span><b>${fmt(m.ndN,0)} kg</b></div>`:'')+k.rozdzial.map(r=>{ const s=C.sektory[r.sektorId], ns=naSzt(C,r,d,k);
     return `<div class="kl" ${mozna?`data-drag="sek" data-id="${r.sektorId}" data-z="${k.id}" data-duch-tekst="${esc(s?.nazwa||'')}"`:''}><span>${mozna?'<i class="uchwyt kl-uch" aria-hidden="true">⋮⋮</i>':''}${esc(s?.nazwa||'(usunięty sektor)')}${ns?` <span class="cichy">– ${ns}</span>`:''}</span><b>${fmt(r.kg,0)} kg</b></div>`; }).join('');
   const worki=dods.filter(o=>o.tryb==='worek').reduce((a,o)=>a+(o.worki||0),0), wiadro=dods.some(o=>o.tryb!=='worek');
   const dodTxt=[worki?`+ ${fmt(worki,0,2)} ${odm(worki,'worek','worki','worków')}`:'',wiadro?'+ wiadro':''].filter(Boolean).join(' · ');
@@ -2110,7 +2116,7 @@ function szczegolyWozu(d,C,A,k){
   const kol=[...new Set(k.rozdzial.map(r=>C.grupy[C.sektory[r.sektorId]?.grupaId]?.kolor).filter(Boolean))];
   const pas=kol.length?(kol.length===1?kol[0]:`linear-gradient(90deg,${kol.join(',')})`):'var(--linia)';
   const wiersze=k.rozdzial.map(r=>{
-    const s=C.sektory[r.sektorId], g=s?C.grupy[s.grupaId]:null, ns=naSzt(C,r);
+    const s=C.sektory[r.sektorId], g=s?C.grupy[s.grupaId]:null, ns=naSzt(C,r,d,k);
     const planK=planWozuSektora(C,d,k,r.sektorId), p=planK>0?(r.kg||0)/planK*100:null, ndS=(r.kg||0)*f;
     return `<div class="kw" data-swiezy="${k.id}_${r.sektorId}">
       <span class="dot" style="background:${g?.kolor||'#999'}"></span><span><b>${esc(s?.nazwa||'(usunięty sektor)')}</b>${ns||ndS>0.5?`<br><small class="cichy">${ns}${ns&&ndS>0.5?' · ':''}${ndS>0.5?`w tym ♻ ${fmt(ndS,0)} kg`:''}</small>`:''}</span>
@@ -2574,7 +2580,7 @@ function drukujKartyWybrane(ids){
     const ndS=alokacjeKursu(d,k.id).filter(x=>x.a.sektorId).map(({n,a})=>{ nar+=a.kg||0; return `<tr><td class="nr">♻</td><td class="l">Niedojady z ${zrNd(n)} → ${esc(C.sektory[a.sektorId]?.nazwa||'?')}</td><td></td><td><b>${fmt(a.kg,0)}</b></td><td>${fmt(nar,0)}</td><td></td></tr>`; }).join('');
     const wiadSek=wiadraKursu(dods.filter(o=>o.cel)), workiSek=dods.filter(o=>o.cel&&o.tryb==='worek');
     const rozw=k.rozdzial.map(r=>{ const s=C.sektory[r.sektorId]; const ndR=alokacjeKursu(d,k.id).filter(x=>x.a.sektorId===r.sektorId).reduce((a,x)=>a+(x.a.kg||0),0);
-      const dS=dods.filter(o=>o.sektory[r.sektorId]).reduce((a,o)=>a+o.sektory[r.sektorId],0), ns=naSzt(C,r);
+      const dS=dods.filter(o=>o.sektory[r.sektorId]).reduce((a,o)=>a+o.sektory[r.sektorId],0), ns=naSzt(C,r,d,k);
       const przed=[...workiSek.filter(o=>o.cel===r.sektorId).map(o=>`${esc(C.sur[o.s]?.nazwa||'?')} ${fmt(o.worki,0,2)} × worek ${fmt(o.worekKg,0,2)} kg`),
         ...(wiadSek.find(w=>w.cel===r.sektorId)?.poz||[]).map(p=>`${esc(C.sur[p.o.s]?.nazwa||'?')} ${fmt(p.o.kg,1)} kg (waga ${fmt(p.waga,1)})`)];
       return (przed.length?`<tr><td class="l" colspan="5">➕ <b>Przed wydaniem na ${esc(s?.nazwa||'?')} dosypać do wozu i wymieszać:</b> ${przed.join(' · ')}</td></tr>`:'')+
