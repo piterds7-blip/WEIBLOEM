@@ -1598,7 +1598,7 @@ R.dawki=()=>{
     return `<th class="rk ${nr===r.id?'numerowanie':''}" data-drop="rec" data-accept="rec" data-id="${r.id}">
       <div class="rk-gora"><button class="btn ikona" title="Przesuń kolumnę w lewo" ${i===0?'disabled':''} onclick="przesunRec('${r.id}',-1)">◀</button><span class="uchwyt" data-drag="rec" data-id="${r.id}" data-duch-tekst="${esc(r.nazwa)}" title="Przeciągnij, żeby przestawić kolumnę">⋮⋮</span><button class="btn ikona" title="Przesuń kolumnę w prawo" ${i===D.receptury.length-1?'disabled':''} onclick="przesunRec('${r.id}',1)">▶</button></div>
       <div class="rk-nazwa" onclick="if(!_poDrag)modalRec('${r.id}')" title="Zmień nazwę i uwagi">${esc(r.nazwa)}</div>
-      <div class="rk-grupy">${grupyRec(r.id).map(g=>`<span style="background:${g.kolor}">${esc(g.nazwa)}</span>`).join('')}${naBazieRec(r.id).map(g=>`<span style="background:${g.kolor}" title="TMR z ${esc(nazwaD(grupa(g.baza.gid)?.nazwa||''))}">${esc(g.nazwa)} ← ${esc(grupa(g.baza.gid)?.nazwa||'')}</span>`).join('')||'<span style="background:#9aa39d">bez grupy</span>'}</div>
+      <div class="rk-grupy">${(grupyRec(r.id).map(g=>`<span style="background:${g.kolor}">${esc(g.nazwa)}</span>`).join('')+naBazieRec(r.id).map(g=>`<span style="background:${g.kolor}" title="TMR z ${esc(nazwaD(grupa(g.baza.gid)?.nazwa||''))}">${esc(g.nazwa)} ← ${esc(grupa(g.baza.gid)?.nazwa||'')}</span>`).join(''))||'<span style="background:#9aa39d">bez grupy</span>'}</div>
       <div class="rk-akcje"><button class="btn ikona" title="Kolejność załadunku" onclick="numeruj('${r.id}')">🔢 ${ileNr}/${kol.length}</button><button class="btn ikona" title="Surowiec w stałej ilości na każdy wóz (np. balot siana)" onclick="modalNaWoz('${r.id}')">🌾</button><button class="btn ikona" title="Duplikuj" onclick="duplikujRec('${r.id}')">⧉</button><button class="btn ikona usun" title="Usuń" onclick="usunRec('${r.id}')">✕</button></div></th>`;
   }).join('');
   const body=wiersze.map(s=>`<tr><td class="l"><div class="nazwa-sur"><span class="kat-kropka" style="background:${KAT_KOL[s.kat]}"></span>${esc(s.nazwa)} <span class="cichy">${cenaKg(s.cenaT)} zł/kg</span>
@@ -1979,10 +1979,16 @@ function przesunGrupe(gid,dir){ const i=D.grupy.findIndex(g=>g.id===gid), j=i+di
 function kolorGrupy(gid){ const g=grupa(gid); const i=KOLORY_GRUP.indexOf(g.kolor); g.kolor=KOLORY_GRUP[(i+1)%KOLORY_GRUP.length]; saveModule('grupy'); render(); }
 function nowaGrupa(){
   modal('Nowa grupa żywieniowa',`<div class="wiersz"><div><label class="et">Nazwa</label><input class="pole szer" id="ng-n" placeholder="np. Gr. 4"></div><div><label class="et">Opis</label><input class="pole szer" id="ng-o" placeholder="np. jałówki"></div></div>
-    <div><label class="et">Receptura</label><select class="pole szer" id="ng-r"><option value="">— wybierz —</option>${D.receptury.map(r=>`<option value="${r.id}">${esc(r.nazwa)}</option>`).join('')}</select></div>
+    <div><label class="et">Receptura albo TMR z innej grupy</label><select class="pole szer" id="ng-r" onchange="$('#ng-b').hidden=!this.value.startsWith('baza:')"><option value="">— wybierz —</option>
+      <optgroup label="Własna receptura">${D.receptury.map(r=>`<option value="${r.id}">${esc(r.nazwa)}</option>`).join('')}</optgroup>
+      ${D.grupy.some(mozeBycBaza)?`<optgroup label="TMR z innej grupy (np. close up)">${D.grupy.filter(mozeBycBaza).map(g=>`<option value="baza:${g.id}">TMR z ${esc(nazwaD(g.nazwa))} – ${esc(receptura(g.recepturaId)?.nazwa||'')}</option>`).join('')}</optgroup>`:''}</select></div>
+    <div id="ng-b" hidden><label class="et">Ile kg TMR dostaje jedna krowa?</label><input class="pole szer" id="ng-kg" inputmode="decimal" placeholder="np. 25"><p class="cichy" style="margin:4px 0 0;font-size:13px">Siano i dodatki dopiszesz potem na karcie grupy.</p></div>
     <div class="wiersz"><div><label class="et">Pierwszy sektor</label><input class="pole szer" id="ng-s" placeholder="np. Sektor 4"></div><div><label class="et">Sztuk</label><input class="pole szer" id="ng-z" inputmode="numeric" value="0"></div></div>`,
   [{t:'Anuluj'},{t:'Dodaj grupę',k:'glowny',f:()=>{ const n=mv('ng-n').trim(); if(!n){ toast('Podaj nazwę grupy','zly'); return false; }
-    D.grupy.push({id:uid('g'),nazwa:n,opis:mv('ng-o').trim(),recepturaId:mv('ng-r'),zadania:1,dojna:false,uwagi:'',kolor:KOLORY_GRUP[D.grupy.length%KOLORY_GRUP.length],
+    const wyb=mv('ng-r'), bazaId=wyb.startsWith('baza:')?wyb.slice(5):'', kgB=parseFloatPL(String(mv('ng-kg')).trim()||'0');
+    if(bazaId&&!(Number.isFinite(kgB)&&kgB>0)){ toast('Wpisz, ile kg TMR dostaje jedna krowa','zly'); return false; }
+    D.grupy.push({id:uid('g'),nazwa:n,opis:mv('ng-o').trim(),recepturaId:bazaId?'':wyb,zadania:1,dojna:false,uwagi:'',kolor:KOLORY_GRUP[D.grupy.length%KOLORY_GRUP.length],
+      ...(bazaId?{baza:{gid:bazaId,kgSzt:Math.round(kgB*100)/100},pasze:[]}:{}),
       sektory:[{id:uid('s'),nazwa:mv('ng-s').trim()||'Sektor '+n,sztuki:Math.max(0,Math.round(liczba(mv('ng-z'))))}]});
     saveModule('grupy'); render(); }}]);
 }
