@@ -2412,6 +2412,18 @@ function wozyDoNowegoSektora(d,C,gid){
   const n=Math.ceil(wozy.length/z), o=[]; for(let i=0;i<wozy.length;i+=n) o.push(wozy[Math.min(i+n,wozy.length)-1]);
   return o;
 }
+// Strzałki przy zakresie raportu: jeden dzień → dzień po dniu; cały miesiąc (albo „ten miesiąc”) → miesiąc po miesiącu; inaczej o długość okresu
+function przesunOkres(n){
+  let od=UI.rapOd||dzis(), doD=UI.rapDo||od; if(od>doD) [od,doD]=[doD,od];
+  const t=x=>new Date(x+'T12:00:00').getTime(), dl=Math.round((t(doD)-t(od))/864e5)+1;
+  const miesiac=od.slice(8)==='01' && od.slice(0,7)===doD.slice(0,7) && (dataPlus(doD,1).slice(8)==='01' || doD===dzis());
+  if(miesiac){
+    let y=+od.slice(0,4), m=+od.slice(5,7)+n; while(m<1){ m+=12; y--; } while(m>12){ m-=12; y++; }
+    od=`${y}-${String(m).padStart(2,'0')}-01`;
+    const nast=m===12?`${y+1}-01-01`:`${y}-${String(m+1).padStart(2,'0')}-01`; doD=dataPlus(nast,-1);
+  } else { od=dataPlus(od,n*dl); doD=dataPlus(doD,n*dl); }
+  UI.rapOd=od; UI.rapDo=doD; render();
+}
 function zmienDate(n){ UI.data=dataPlus(UI.data,n); render(); }
 function zastosujAktualne(){ const d=DNI[UI.data]; if(!d) return; d.snap={...klon(kontekstBiezacy()),ts:Date.now()}; saveDzien(UI.data); render(); toast('Dzień przeliczony wg aktualnych dawek i cen'); }
 function ustawUwagiDnia(v){ const d=dzienDoEdycji(UI.data); d.uwagi=v; saveDzien(UI.data); }
@@ -3017,7 +3029,9 @@ R.raporty=()=>{
   if(UI.rapTyp==='nasztuke'){
     const T=tabelaNaSztuke(UI.rapOd,UI.rapDo);
     return `${kat}<div class="woz-gora" data-zawsze><span class="dzien-tyt">Raporty</span>
-      <label class="cichy">od <input type="date" class="pole" value="${UI.rapOd}" onchange="UI.rapOd=this.value;render()"></label><label class="cichy">do <input type="date" class="pole" value="${UI.rapDo}" onchange="UI.rapDo=this.value;render()"></label>
+      <div class="dzien-nav"><button class="btn ikona" onclick="przesunOkres(-1)" title="Poprzedni dzień (albo poprzedni okres tej samej długości)">◀</button>
+        <label class="cichy">od <input type="date" class="pole" value="${UI.rapOd}" onchange="UI.rapOd=this.value;render()"></label><label class="cichy">do <input type="date" class="pole" value="${UI.rapDo}" onchange="UI.rapDo=this.value;render()"></label>
+        <button class="btn ikona" onclick="przesunOkres(1)" title="Następny dzień (albo następny okres tej samej długości)">▶</button></div>
       <span style="margin-left:auto"><button class="btn glowny" onclick="drukujNaSztuke()">Drukuj</button></span></div>
       <div class="woz-gora" data-zawsze style="margin-top:-6px"><span class="przel">${[['dzis','Dziś'],['wczoraj','Wczoraj'],['tydz','Ten tydzień'],['tydzPop','Poprz. tydzień'],['d7','7 dni'],['mies','Ten miesiąc'],['miesPop','Poprz. miesiąc']].map(([k,t])=>`<button onclick="okresRaportu('${k}')">${t}</button>`).join('')}</span></div>
       <div class="panel"><div class="ph"><h2>Pobranie świeżej masy na sztukę ${dataPL(UI.rapOd)} – ${dataPL(UI.rapDo)}</h2><span class="opis">średnio z ${T.n} ${odm(T.n,'dnia','dni','dni')} · na sztukę realną · zadana = wozy + dodatki ręczne + niedojady · pobrana = zadana − niedojady zebrane następnego dnia</span></div><div class="przewin">${T.h}</div></div>`;
@@ -3025,7 +3039,9 @@ R.raporty=()=>{
   if(UI.rapTyp==='zuzycie'){
     const wid=UI.rapWid||'okres';
     return `${kat}<div class="woz-gora" data-zawsze><span class="dzien-tyt">Raporty</span>
-      <label class="cichy">od <input type="date" class="pole" value="${UI.rapOd}" onchange="UI.rapOd=this.value;render()"></label><label class="cichy">do <input type="date" class="pole" value="${UI.rapDo}" onchange="UI.rapDo=this.value;render()"></label>
+      <div class="dzien-nav"><button class="btn ikona" onclick="przesunOkres(-1)" title="Poprzedni dzień (albo poprzedni okres tej samej długości)">◀</button>
+        <label class="cichy">od <input type="date" class="pole" value="${UI.rapOd}" onchange="UI.rapOd=this.value;render()"></label><label class="cichy">do <input type="date" class="pole" value="${UI.rapDo}" onchange="UI.rapDo=this.value;render()"></label>
+        <button class="btn ikona" onclick="przesunOkres(1)" title="Następny dzień (albo następny okres tej samej długości)">▶</button></div>
       <span style="margin-left:auto"><button class="btn glowny" onclick="drukujZuzycie()">Drukuj</button></span></div>
       <div class="woz-gora" data-zawsze style="margin-top:-6px"><span class="przel">${[['dzis','Dziś'],['wczoraj','Wczoraj'],['tydz','Ten tydzień'],['tydzPop','Poprz. tydzień'],['d7','7 dni'],['mies','Ten miesiąc'],['miesPop','Poprz. miesiąc']].map(([k,t])=>`<button onclick="okresRaportu('${k}')">${t}</button>`).join('')}</span>
         <span class="przel">${[['okres','Razem w okresie'],['dni','Dzień po dniu'],['sektory','Sektory']].map(([k,t])=>`<button class="${wid===k?'akt':''}" onclick="UI.rapWid='${k}';render()">${t}</button>`).join('')}</span></div>
