@@ -60,6 +60,18 @@ main{max-width:1560px;margin:0 auto;padding:16px 18px 60px}
 .ph{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--linia)}
 .ph h2{font:600 19px/1.2 var(--font-w);margin:0;letter-spacing:.2px}
 .ph .opis{color:var(--tusz2);font-size:13px}
+.baza-tmr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#EAF2E6;border:2px solid var(--gl2);border-radius:10px;padding:10px 12px}
+.baza-tmr .bt-duze{font:700 20px/1.1 var(--font-w);color:var(--gl)}
+.baza-tmr select{max-width:100%;font-weight:600}
+.pasza-ed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#F3F6F0;border:1px solid var(--linia);border-radius:8px;padding:6px 10px;margin-top:6px}
+.baza-info{background:#fff;border:1px dashed var(--gl2);border-radius:8px;padding:8px 10px;margin:0 0 8px;font-size:14px}
+.kroki-woz{margin:8px 12px 12px;border:2px solid var(--gl);border-radius:10px;overflow:hidden;background:var(--pow)}
+.kroki-tyt{background:var(--gl);color:#fff;font:700 15px/1.2 var(--font-w);letter-spacing:.6px;text-transform:uppercase;padding:7px 12px}
+.krok{display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid var(--linia);font-size:15.5px}
+.krok-nr{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:var(--gl);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.krok-t{flex:1;min-width:0}.krok-kg{white-space:nowrap;font-size:18px}
+.krok.wsyp{background:#FFF4E5}.krok.wsyp .krok-nr{background:var(--wiadro)}
+.krok-waga{color:var(--tusz2);font-size:13px}
 .odw-sek{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px 6px;font:700 22px/1.2 var(--font-w)}
 .odw-sek span{font:500 14px var(--font);color:var(--tusz2)}
 .odw-sek.worek{color:var(--worek)} .odw-sek.wiadro{color:var(--wiadro)}
@@ -1152,13 +1164,17 @@ function kontekstBiezacy(){
   D.receptury.forEach(r=>{ receptury[r.id]={nazwa:r.nazwa,sk:r.sk.filter(x=>x.woz==null&&x.kg>0).map(x=>({s:x.s,kg:x.kg}))};   // kolejność załadunku nie jest zamrażana – zawsze aktualna
     const wz=r.sk.filter(x=>x.woz!=null&&x.woz>0).map(x=>({s:x.s,kg:x.woz})); if(wz.length) receptury[r.id].wz=wz; });          // „na wóz” (np. balot siana): kg na każdy wóz
   D.grupy.forEach((g,i)=>{
-    grupy[g.id]={nazwa:g.nazwa,opis:g.opis||'',recepturaId:g.recepturaId||'',zadania:g.zadania||1,kolor:g.kolor||'#888',dojna:!!g.dojna,kolejnosc:i};
+    // grupa „na bazie TMR innej grupy”: receptura i 1×/2× dziennie jak w grupie bazowej, plan = kg TMR na krowę × sztuki
+    const bz=bazaGrupy(g), gb=bz?grupa(bz.gid):null, bazaOk=!!(gb&&!bazaGrupy(gb));
+    grupy[g.id]={nazwa:g.nazwa,opis:g.opis||'',recepturaId:bz?(bazaOk?(gb.recepturaId||''):''):(g.recepturaId||''),zadania:bazaOk?(gb.zadania||1):(g.zadania||1),kolor:g.kolor||'#888',dojna:!!g.dojna,kolejnosc:i};
+    if(bazaOk){ grupy[g.id].baza={gid:bz.gid,kgSzt:Math.max(0,+bz.kgSzt||0)};
+      const pz=(g.pasze||[]).filter(x=>x.s&&sur[x.s]&&+x.kgSzt>0).map(x=>({s:x.s,kgSzt:+x.kgSzt})); if(pz.length) grupy[g.id].pasze=pz; }
     // tryb kg: na każdy wóz sektor dostaje stałe kg TMR; przeliczamy to na „wirtualne sztuki”, żeby reszta obliczeń działała tak samo
-    const kgTryb=g.tryb==='kg', recKg=kgTryb?(receptury[g.recepturaId]?.sk||[]).reduce((a,x)=>a+x.kg,0):0;
+    const kgTryb=!bz&&g.tryb==='kg', recKg=kgTryb?(receptury[g.recepturaId]?.sk||[]).reduce((a,x)=>a+x.kg,0):0;
     if(kgTryb) grupy[g.id].tryb='kg';
     (g.sektory||[]).forEach((s,j)=>{ sektory[s.id]={nazwa:s.nazwa,sztuki:s.sztuki||0,grupaId:g.id,kolejnosc:j};
       if(kgTryb){ const kg=Math.max(0,+s.kgWoz||0); sektory[s.id].kgWoz=kg; sektory[s.id].wirt=recKg>0?Math.round(kg*(g.zadania||1)/recKg*10000)/10000:0; }
-      else {
+      else if(!bz) {
         if(s.wirt!=null&&s.wirt!=='') sektory[s.id].wirt=+s.wirt;
         // 2× dziennie: osobne sztuki wirtualne na wóz rano i po południu (puste = połowa sztuk wirt./realnych); razem = sztuki na dobę
         if((g.zadania||1)===2 && (wirtJest(s.wirtR)||wirtJest(s.wirtP))){
@@ -1176,6 +1192,15 @@ function kontekstBiezacy(){
 // Dziś i dni przyszłe liczą się zawsze z bieżących Dawek; dni minione – z kopii zamrożonej w dokumencie dnia.
 function kontekst(data){ const d=DNI[data]; return (data<dzis() && d && d.snap)?d.snap:kontekstBiezacy(); }
 // Wirtualne sztuki: na tyle sztuk liczy się dawkę sektora (puste = tyle co realnych)
+// Grupa na bazie TMR innej grupy (np. close up ← TMR Grupy 3): g.baza={gid,kgSzt}, g.pasze=[{id,s,kgSzt}] – pasze do wozu tylko dla niej.
+// Grupą bazową może być tylko grupa z własną recepturą (bez łańcuchów), więc pętla A←B←A nie jest możliwa.
+// Odmiana nazw zaczynających się od „Grupa”: TMR z Grupy 3 · wyładuj na Grupę 3 · razem z Grupą 3 (inne nazwy bez zmian)
+function nazwaD(n){ return String(n??'').replace(/^Grupa(?=\s|$)/,'Grupy'); }
+function nazwaB(n){ return String(n??'').replace(/^Grupa(?=\s|$)/,'Grupę'); }
+function nazwaN(n){ return String(n??'').replace(/^Grupa(?=\s|$)/,'Grupą'); }
+function bazaGrupy(g){ return g&&g.baza&&g.baza.gid?g.baza:null; }
+function grupyNaBazie(gid){ return D.grupy.filter(x=>bazaGrupy(x)?.gid===gid); }
+function mozeBycBaza(g){ return !!(g&&!bazaGrupy(g)&&g.recepturaId); }
 function wirtJest(v){ return v!=null&&v!==''; }
 function efSzt(s){ return s?((s.wirt!=null&&s.wirt!=='')?+s.wirt:(s.sztuki||0)):0; }
 function snapRozni(data){ if(data>=dzis()) return false; const d=DNI[data]; if(!d||!d.snap) return false; const {ts,...s}=d.snap; return stabilny(s)!==stabilny(kontekstBiezacy()); }
@@ -1205,6 +1230,7 @@ function udzialWGrupie(C,sid){
 // tryb sztuk – receptura na sztukę × sztuki (wirt.) + udział w balotach grupy (balot na wóz × ile razy dziennie)
 function planSek(C,sid){
   const s=C.sektory[sid]; if(!s) return 0; const g=C.grupy[s.grupaId], z=g?.zadania||1;
+  if(g?.baza) return (g.baza.kgSzt||0)*(s.sztuki||0);
   if(s.kgWoz!=null) return Math.max(0,+s.kgWoz||0)*z;
   const st=statRec(C,g?.recepturaId);
   return st.kg*efSzt(s)+(st.balot>0?st.balot*z*udzialWGrupie(C,sid):0);
@@ -1229,6 +1255,7 @@ function planWozuSektora(C,d,k,sid){ return planSekZad(C,sid,zadSektora(d,k,sid)
 function planGrupy(C,gid){
   const g=C.grupy[gid], st=statRec(C,g?.recepturaId), z=g?.zadania||1; let plan=0,szt=0;
   sektoryGrupyC(C,gid).forEach(s=>{ plan+=planSek(C,s.id); szt+=s.sztuki||0; });
+  if(g?.baza) return {plan,szt,z,bal:0,balSzt:0,koszt:plan*st.kosztKg,recSzt:g.baza.kgSzt};
   const bal=plan>0?Math.min(st.balot*z,plan):0;
   return {plan,szt,z,bal,balSzt:szt>0?bal/szt:0,koszt:(plan-bal)*st.kosztKg+(st.balot>0?bal/st.balot*st.balotZl:0),recSzt:st.kg+(szt>0?bal/szt:0)};
 }
@@ -1260,20 +1287,29 @@ function dodatkiKursu(d,C,k){
   const udzial=sid=>{ const r=k.rozdzial.find(x=>x.sektorId===sid); let wsz=0,n=0; kursy.forEach(kk=>kk.rozdzial.forEach(x=>{ if(x.sektorId===sid){ wsz+=x.kg||0; n++; } })); return wsz>0?(r?.kg||0)/wsz:1/Math.max(n,1); };
   const gids=[...new Set(k.rozdzial.map(r=>C.sektory[r.sektorId]?.grupaId).filter(Boolean))];
   gids.forEach(gid=>{
-    const dods=C.grupy[gid]?.dodatki||[]; if(!dods.length) return;
+    const G=C.grupy[gid]; if(!G) return;
+    // pasze grupy na bazie TMR innej grupy (np. siano) – ważone na wadze wozu, wsypywane razem z jej dodatkami
+    const dods=[...(G.baza?(G.pasze||[]).map((p,i)=>({id:'pz'+i+'_'+p.s,s:p.s,cel:'',tryb:'pasza',kg:p.kgSzt})):[]),...(G.dodatki||[])]; if(!dods.length) return;
     const wGrupie=k.rozdzial.filter(r=>C.sektory[r.sektorId]?.grupaId===gid);
     dods.forEach(x=>{
       const cele=x.cel?wGrupie.filter(r=>r.sektorId===x.cel):wGrupie;
       if(!cele.length) return;
-      const o={id:x.id,gid,cel:x.cel||'',s:x.s,tryb:x.tryb,dawka:x.kg||0,worki:x.worki||0,worekKg:x.worekKg||0,kg:0,szt:0,sektory:{}};
-      if(x.tryb==='worek'){
-        o.kg=(x.worki||0)*(x.worekKg||0);
-        const tot=cele.reduce((a,r)=>a+(r.kg||0),0);
-        cele.forEach(r=>{ o.sektory[r.sektorId]=o.kg*(tot>0?(r.kg||0)/tot:1/cele.length); o.szt+=C.sektory[r.sektorId]?.sztuki||0; });
-      } else {
-        cele.forEach(r=>{ const szt=C.sektory[r.sektorId]?.sztuki||0, kg=(x.kg||0)*szt*udzial(r.sektorId); o.sektory[r.sektorId]=kg; o.kg+=kg; o.szt+=szt; });
-      }
-      if(o.kg>0.0001) out.push(o);
+      // grupa na bazie TMR innej grupy: wszystko wsypuje się po wyładowaniu grupy bazowej – osobno przed każdym jej sektorem
+      const paczki=(G.baza&&!x.cel)?cele.map(r=>[r]):[cele];
+      const totW=cele.reduce((a,r)=>a+(r.kg||0),0);
+      paczki.forEach(cc=>{
+        const tryb=x.tryb==='worek'?'worek':x.tryb==='pasza'?'pasza':'kg';
+        const o={id:x.id,gid,cel:x.cel||(G.baza?cc[0].sektorId:''),s:x.s,tryb,dawka:x.kg||0,worki:x.worki||0,worekKg:x.worekKg||0,kg:0,szt:0,sektory:{}};
+        if(tryb==='worek'){
+          const czesc=paczki.length>1?(totW>0?(cc[0].kg||0)/totW:1/paczki.length):1;
+          o.kg=(x.worki||0)*(x.worekKg||0)*czesc; o.worki=(x.worki||0)*czesc;
+          const tot=cc.reduce((a,r)=>a+(r.kg||0),0);
+          cc.forEach(r=>{ o.sektory[r.sektorId]=o.kg*(tot>0?(r.kg||0)/tot:1/cc.length); o.szt+=C.sektory[r.sektorId]?.sztuki||0; });
+        } else {
+          cc.forEach(r=>{ const szt=C.sektory[r.sektorId]?.sztuki||0, kg=(x.kg||0)*szt*udzial(r.sektorId); o.sektory[r.sektorId]=kg; o.kg+=kg; o.szt+=szt; });
+        }
+        if(o.kg>0.0001) out.push(o);
+      });
     });
   });
   return out;
@@ -1281,12 +1317,14 @@ function dodatkiKursu(d,C,k){
 // Wiadra: dodatki z wiadra w jednym miejscu wsypu (do wozu albo przed sektorem) – odczyt wagi narastająco od tary
 function wiadraKursu(dods){
   const tara=taraWiadra(), m=new Map();
-  dods.filter(o=>o.tryb!=='worek').forEach(o=>{ if(!m.has(o.cel)) m.set(o.cel,{cel:o.cel,poz:[],nar:tara}); const w=m.get(o.cel); w.nar+=o.kg; w.poz.push({o,waga:w.nar}); });
+  dods.filter(o=>o.tryb==='kg').forEach(o=>{ if(!m.has(o.cel)) m.set(o.cel,{cel:o.cel,poz:[],nar:tara}); const w=m.get(o.cel); w.nar+=o.kg; w.poz.push({o,waga:w.nar}); });
   return [...m.values()];
 }
 // Dodatki sektora w dniu bez wozów (plan): kg na dobę wg surowca
 function dodatkiPlanSektora(C,sid){
-  const s=C.sektory[sid], g=s?C.grupy[s.grupaId]:null, o={}; if(!g||!g.dodatki) return o;
+  const s=C.sektory[sid], g=s?C.grupy[s.grupaId]:null, o={}; if(!g) return o;
+  if(g.baza) (g.pasze||[]).forEach(p=>{ const kg=(p.kgSzt||0)*(s.sztuki||0); if(kg>0) o[p.s]=(o[p.s]||0)+kg; });
+  if(!g.dodatki) return o;
   const ss=sektoryGrupyC(C,s.grupaId);
   g.dodatki.forEach(x=>{
     if(x.cel && x.cel!==sid) return;
@@ -1319,7 +1357,7 @@ function analizaDnia(data,opc={}){
   Object.entries(C.sektory).forEach(([id,s])=>{
     const g=C.grupy[s.grupaId]; const st=statRec(C,g?.recepturaId), pk=planSek(C,id);
     const pd=dodatkiPlanSektora(C,id), planDodKg=Object.values(pd).reduce((a,v)=>a+v,0);
-    sek[id]={id,...s,grupa:g,obl:s.sztuki>0?(pk+planDodKg)/s.sztuki:st.kg,planKg:pk,planDod:pd,planDodKg,dodKg:0,swiezeKg:0,ndKg:0,maKurs:false,zPlanu:false,zebraneJutro:null,zuz:{},koszt:0};
+    sek[id]={id,...s,grupa:g,obl:s.sztuki>0?(pk+planDodKg)/s.sztuki:st.kg,planKg:pk,planDod:pd,planDodKg,dodKg:0,swiezeKg:0,ndKg:0,maKurs:false,zPlanu:false,zebraneJutro:null,zuz:{},tmrZuz:{},tmrKoszt:0,koszt:0};
   });
   const dodajZuz=(s,sid,kg)=>{ zuz[sid]=(zuz[sid]||0)+kg; if(s) s.zuz[sid]=(s.zuz[sid]||0)+kg; };
   const dodatek=(s,sid,kg)=>{ if(s){ s.dodKg+=kg; s.koszt+=kg*(C.ceny[sid]||0)/1000; } dodajZuz(s,sid,kg); };
@@ -1329,8 +1367,8 @@ function analizaDnia(data,opc={}){
     const sk=skladWozu(C,k.recepturaId,fr), kosztKg=fr>0?zlSkladu(C,sk)/fr:0;
     k.rozdzial.forEach(r=>{
       const s=sek[r.sektorId], kg=(r.kg||0)*f, u=fr>0?kg/fr:0;
-      if(s){ s.swiezeKg+=kg; s.ndKg+=(r.kg||0)-kg; s.maKurs=true; s.koszt+=kg*kosztKg; }
-      sk.forEach(x=>dodajZuz(s,x.s,x.kg*u));
+      if(s){ s.swiezeKg+=kg; s.ndKg+=(r.kg||0)-kg; s.maKurs=true; s.koszt+=kg*kosztKg; s.tmrKoszt+=kg*kosztKg; }
+      sk.forEach(x=>{ dodajZuz(s,x.s,x.kg*u); if(s) s.tmrZuz[x.s]=(s.tmrZuz[x.s]||0)+x.kg*u; });
     });
     dodatkiKursu(d,C,k).forEach(o=>Object.entries(o.sektory).forEach(([sid,kg])=>dodatek(sek[sid],o.s,kg)));
   });
@@ -1338,8 +1376,8 @@ function analizaDnia(data,opc={}){
   Object.values(sek).forEach(s=>{
     if(!s.maKurs){
       s.zPlanu=true; s.swiezeKg=s.planKg;
-      const sk=skladPlanu(C,s.id,s.planKg); s.koszt=zlSkladu(C,sk);
-      sk.forEach(x=>dodajZuz(s,x.s,x.kg));
+      const sk=skladPlanu(C,s.id,s.planKg); s.koszt=zlSkladu(C,sk); s.tmrKoszt=s.koszt;
+      sk.forEach(x=>{ dodajZuz(s,x.s,x.kg); s.tmrZuz[x.s]=(s.tmrZuz[x.s]||0)+x.kg; });
       Object.entries(s.planDod).forEach(([sid,kg])=>dodatek(s,sid,kg));
     }
     s.zadanaKg=s.swiezeKg+s.ndKg+s.dodKg;
@@ -1355,12 +1393,13 @@ function analizaDnia(data,opc={}){
 function grupyDnia(A){
   return grupyC(A.C).map(g=>{
     const ss=sektoryGrupyC(A.C,g.id).map(s=>A.sek[s.id]).filter(Boolean);
-    const o={...g,sektory:ss,sztuki:0,efSzt:0,maWirt:false,planKg:0,planDodKg:0,dodKg:0,swiezeKg:0,ndKg:0,zadanaKg:0,koszt:0,zuz:{},zPlanu:0,zebrane:0,pobranaOk:ss.length>0};
+    const o={...g,sektory:ss,sztuki:0,efSzt:0,maWirt:false,planKg:0,planDodKg:0,dodKg:0,swiezeKg:0,ndKg:0,zadanaKg:0,koszt:0,tmrKoszt:0,zuz:{},tmrZuz:{},zPlanu:0,zebrane:0,pobranaOk:ss.length>0};
     ss.forEach(s=>{
       o.sztuki+=s.sztuki; o.efSzt+=efSzt(s); if(s.kgWoz!=null) o.wKg=true; else if(s.wirt!=null) o.maWirt=true; o.planKg+=s.planKg; o.planDodKg+=s.planDodKg; o.dodKg+=s.dodKg; o.swiezeKg+=s.swiezeKg; o.ndKg+=s.ndKg; o.zadanaKg+=s.zadanaKg; o.koszt+=s.koszt;
       if(s.zPlanu) o.zPlanu++;
       if(s.pobrana==null) o.pobranaOk=false; else o.zebrane+=s.zebraneJutro||0;
       Object.entries(s.zuz).forEach(([k,v])=>o.zuz[k]=(o.zuz[k]||0)+v);
+      Object.entries(s.tmrZuz||{}).forEach(([k,v])=>o.tmrZuz[k]=(o.tmrZuz[k]||0)+v); o.tmrKoszt+=s.tmrKoszt||0;
     });
     o.obl=o.sztuki>0?(o.planKg+o.planDodKg)/o.sztuki:planGrupy(A.C,g.id).recSzt;   // obliczona skorygowana o wirt. sztuki + dodatki ręczne
     o.pobrana=(o.pobranaOk&&o.sztuki>0)?(o.zadanaKg-o.zebrane)/o.sztuki:null;
@@ -1551,13 +1590,14 @@ R.dawki=()=>{
   const wRec=new Set(); D.receptury.forEach(r=>r.sk.forEach(x=>wRec.add(x.s)));
   const wiersze=D.surowce.filter(s=>wRec.has(s.id));
   const nr=UI.numerRec;
-  const grupyRec=rid=>D.grupy.filter(g=>g.recepturaId===rid);
+  const grupyRec=rid=>D.grupy.filter(g=>!bazaGrupy(g)&&g.recepturaId===rid);
+  const naBazieRec=rid=>D.grupy.filter(g=>{ const b=bazaGrupy(g); return b&&grupa(b.gid)?.recepturaId===rid; });
   const nag=D.receptury.map((r,i)=>{
     const st=statRec(C,r.id), kol=kolejnoscZaladunku(C,r.id), ileNr=kol.filter(x=>x.nr).length;
     return `<th class="rk ${nr===r.id?'numerowanie':''}" data-drop="rec" data-accept="rec" data-id="${r.id}">
       <div class="rk-gora"><button class="btn ikona" title="Przesuń kolumnę w lewo" ${i===0?'disabled':''} onclick="przesunRec('${r.id}',-1)">◀</button><span class="uchwyt" data-drag="rec" data-id="${r.id}" data-duch-tekst="${esc(r.nazwa)}" title="Przeciągnij, żeby przestawić kolumnę">⋮⋮</span><button class="btn ikona" title="Przesuń kolumnę w prawo" ${i===D.receptury.length-1?'disabled':''} onclick="przesunRec('${r.id}',1)">▶</button></div>
       <div class="rk-nazwa" onclick="if(!_poDrag)modalRec('${r.id}')" title="Zmień nazwę i uwagi">${esc(r.nazwa)}</div>
-      <div class="rk-grupy">${grupyRec(r.id).map(g=>`<span style="background:${g.kolor}">${esc(g.nazwa)}</span>`).join('')||'<span style="background:#9aa39d">bez grupy</span>'}</div>
+      <div class="rk-grupy">${grupyRec(r.id).map(g=>`<span style="background:${g.kolor}">${esc(g.nazwa)}</span>`).join('')}${naBazieRec(r.id).map(g=>`<span style="background:${g.kolor}" title="TMR z ${esc(nazwaD(grupa(g.baza.gid)?.nazwa||''))}">${esc(g.nazwa)} ← ${esc(grupa(g.baza.gid)?.nazwa||'')}</span>`).join('')||'<span style="background:#9aa39d">bez grupy</span>'}</div>
       <div class="rk-akcje"><button class="btn ikona" title="Kolejność załadunku" onclick="numeruj('${r.id}')">🔢 ${ileNr}/${kol.length}</button><button class="btn ikona" title="Surowiec w stałej ilości na każdy wóz (np. balot siana)" onclick="modalNaWoz('${r.id}')">🌾</button><button class="btn ikona" title="Duplikuj" onclick="duplikujRec('${r.id}')">⧉</button><button class="btn ikona usun" title="Usuń" onclick="usunRec('${r.id}')">✕</button></div></th>`;
   }).join('');
   const body=wiersze.map(s=>`<tr><td class="l"><div class="nazwa-sur"><span class="kat-kropka" style="background:${KAT_KOL[s.kat]}"></span>${esc(s.nazwa)} <span class="cichy">${cenaKg(s.cenaT)} zł/kg</span>
@@ -1609,41 +1649,116 @@ function wirtRanoPop(g,s){
 }
 R._grupy=C=>{
   const lista=D.grupy.map((g,i)=>{
-    const st=statRec(C,g.recepturaId), szt=g.sektory.reduce((a,s)=>a+(s.sztuki||0),0), ef=g.sektory.reduce((a,s)=>a+efSzt(C.sektory[s.id]||s),0), kgM=g.tryb==='kg', P=planGrupy(C,g.id);
-    const kgWozu=kgM?g.sektory.reduce((a,s)=>a+(+s.kgWoz||0),0):0, dwa=!kgM&&(g.zadania||1)===2;
+    const st=statRec(C,g.recepturaId), szt=g.sektory.reduce((a,s)=>a+(s.sztuki||0),0), ef=g.sektory.reduce((a,s)=>a+efSzt(C.sektory[s.id]||s),0), bz=bazaGrupy(g), gb=bz?grupa(bz.gid):null, kgM=!bz&&g.tryb==='kg', P=planGrupy(C,g.id);
+    const kgWozu=kgM?g.sektory.reduce((a,s)=>a+(+s.kgWoz||0),0):0, dwa=!bz&&!kgM&&(g.zadania||1)===2;
     const rp=dwa&&g.sektory.some(s=>C.sektory[s.id]?.udzR!=null)?[1,2].map(z=>g.sektory.reduce((a,s)=>a+planSekZad(C,s.id,z),0)):null;
     const kgSektora=s=>{ const kg=(+s.kgWoz||0)*(g.zadania||1), na=s.sztuki>0?kg/s.sztuki:null; return na==null||!(kg>0)?'':` <span class="znacznik" title="kg TMR na sztukę na dobę i % dawki obliczonej z receptury (${fmt(P.recSzt,1,2)} kg/szt); bez dodatków ręcznych">${fmt(na,1)} kg/szt${P.recSzt>0?` · ${fmt(na/P.recSzt*100,0)}%`:''}</span>`; };
     let dodKg=0, dodZl=0; g.sektory.forEach(s=>Object.entries(dodatkiPlanSektora(C,s.id)).forEach(([sid,kg])=>{ dodKg+=kg; dodZl+=kg*(C.ceny[sid]||0)/1000; }));
+    const paszeKg=(C.grupy[g.id]?.pasze||[]).reduce((a,x)=>a+x.kgSzt*szt,0);
     return `<div class="grupa" data-drop="grp" data-accept="grp" data-id="${g.id}"><div class="kol" style="background:${g.kolor}" title="Zmień kolor" onclick="kolorGrupy('${g.id}')"></div><div class="tresc">
       <div><div class="g-gora"><span class="uchwyt" data-drag="grp" data-id="${g.id}" data-duch-tekst="${esc(g.nazwa)}" title="Przeciągnij, żeby przestawić grupę">⋮⋮</span><span class="strz"><button ${i===0?'disabled':''} onclick="przesunGrupe('${g.id}',-1)">▲</button><button ${i===D.grupy.length-1?'disabled':''} onclick="przesunGrupe('${g.id}',1)">▼</button></span>
         <input class="pole nazwa" data-fid="gn_${g.id}" value="${esc(g.nazwa)}" onchange="ustawGrupe('${g.id}','nazwa',this.value)">
         <input class="pole" style="width:110px" data-fid="go_${g.id}" value="${esc(g.opis||'')}" placeholder="opis" onchange="ustawGrupe('${g.id}','opis',this.value)">
         <button class="btn ikona usun" style="margin-left:auto" onclick="usunGrupe('${g.id}')">✕</button></div>
-        <div class="g-gora" style="margin-top:8px"><select class="pole" style="flex:1" onchange="ustawGrupe('${g.id}','recepturaId',this.value)"><option value="">— receptura —</option>${D.receptury.map(r=>`<option value="${r.id}" ${g.recepturaId===r.id?'selected':''}>${esc(r.nazwa)}</option>`).join('')}</select></div>
-        <div class="g-gora" style="margin-top:8px"><span class="przel" title="Ile razy dziennie zadawana – dawka dobowa dzieli się na tyle wozów">${[1,2].map(z=>`<button class="${(g.zadania||1)===z?'akt':''}" onclick="ustawGrupe('${g.id}','zadania',${z})">${z}× dziennie</button>`).join('')}</span>
+        <div class="g-gora" style="margin-top:8px"><span class="cichy" style="font-weight:600">Skąd TMR?</span><span class="przel" title="Własna receptura albo ten sam TMR co inna grupa (np. close up dostaje mniej TMR z grupy krów)"><button class="${bz?'':'akt'}" onclick="ustawZrodloTmr('${g.id}','wlasna')">Własna receptura</button><button class="${bz?'akt':''}" onclick="ustawZrodloTmr('${g.id}','baza')">TMR z innej grupy</button></span></div>
+        ${bz?'':`<div class="g-gora" style="margin-top:8px"><select class="pole" style="flex:1" onchange="ustawGrupe('${g.id}','recepturaId',this.value)"><option value="">— receptura —</option>${D.receptury.map(r=>`<option value="${r.id}" ${g.recepturaId===r.id?'selected':''}>${esc(r.nazwa)}</option>`).join('')}</select></div>`}
+        <div class="g-gora" style="margin-top:8px">${bz?`<span class="cichy">Karmienie jak ${esc(gb?.nazwa||'?')}: <b>${C.grupy[g.id]?.zadania||1}× dziennie</b></span>`:`<span class="przel" title="Ile razy dziennie zadawana – dawka dobowa dzieli się na tyle wozów">${[1,2].map(z=>`<button class="${(g.zadania||1)===z?'akt':''}" onclick="ustawGrupe('${g.id}','zadania',${z})">${z}× dziennie</button>`).join('')}</span>`}
           <label class="cichy" style="display:flex;gap:5px;align-items:center"><input type="checkbox" ${g.dojna?'checked':''} onchange="ustawGrupe('${g.id}','dojna',this.checked)"> krowy dojne</label></div>
-        <div class="g-gora" style="margin-top:8px"><span class="cichy" style="font-weight:600">Liczymy na:</span><span class="przel" title="sztuki: ilość TMR = receptura × sztuki (wirtualne) · kg: na każdy wóz wpisujesz kg TMR dla sektora"><button class="${kgM?'':'akt'}" onclick="ustawTryb('${g.id}','szt')">sztuki</button><button class="${kgM?'akt':''}" onclick="ustawTryb('${g.id}','kg')">kg TMR na sektor</button></span></div></div>
-      <div><label class="et">${kgM?'Sektory · sztuki realne · kg TMR na jeden wóz (stałe – nie zmieniają się ze sztukami)':dwa?'Sektory · sztuki realne · wirt. rano / po południu = na ile sztuk liczyć każdy wóz (razem = sztuki na dobę; puste = po połowie)':'Sektory · sztuki realne · wirt. = na ile sztuk liczyć dawkę (puste = jak realne)'}</label><div class="sektory">${g.sektory.map(s=>`<span class="sektor-ed"><input class="pole" style="width:120px" data-fid="sen_${s.id}" value="${esc(s.nazwa)}" onchange="ustawSektor('${g.id}','${s.id}','nazwa',this.value)">
+        ${bz?'':`<div class="g-gora" style="margin-top:8px"><span class="cichy" style="font-weight:600">Liczymy na:</span><span class="przel" title="sztuki: ilość TMR = receptura × sztuki (wirtualne) · kg: na każdy wóz wpisujesz kg TMR dla sektora"><button class="${kgM?'':'akt'}" onclick="ustawTryb('${g.id}','szt')">sztuki</button><button class="${kgM?'akt':''}" onclick="ustawTryb('${g.id}','kg')">kg TMR na sektor</button></span></div>`}</div>
+      <div>${blokTmr(g,C,szt)}<label class="et">${bz?'Sektory · sztuki (same ustawiają się z DairyPlan)':kgM?'Sektory · sztuki realne · kg TMR na jeden wóz (stałe – nie zmieniają się ze sztukami)':dwa?'Sektory · sztuki realne · wirt. rano / po południu = na ile sztuk liczyć każdy wóz (razem = sztuki na dobę; puste = po połowie)':'Sektory · sztuki realne · wirt. = na ile sztuk liczyć dawkę (puste = jak realne)'}</label><div class="sektory">${g.sektory.map(s=>`<span class="sektor-ed"><input class="pole" style="width:120px" data-fid="sen_${s.id}" value="${esc(s.nazwa)}" onchange="ustawSektor('${g.id}','${s.id}','nazwa',this.value)">
           <input class="pole krotkie num" data-wpis inputmode="numeric" data-fid="ss_${s.id}" value="${s.sztuki}" onchange="ustawSektor('${g.id}','${s.id}','sztuki',this.value)"> szt
-          ${kgM?`<input class="pole num kgw" data-wpis inputmode="numeric" data-fid="skg_${s.id}" value="${s.kgWoz??''}" placeholder="kg" title="kg TMR dla tego sektora na każdy wóz" onchange="ustawSektor('${g.id}','${s.id}','kgWoz',this.value)" aria-label="kg TMR na wóz"> kg/wóz${kgSektora(s)}`
+          ${bz?'':kgM?`<input class="pole num kgw" data-wpis inputmode="numeric" data-fid="skg_${s.id}" value="${s.kgWoz??''}" placeholder="kg" title="kg TMR dla tego sektora na każdy wóz" onchange="ustawSektor('${g.id}','${s.id}','kgWoz',this.value)" aria-label="kg TMR na wóz"> kg/wóz${kgSektora(s)}`
           :dwa?wirtRanoPop(g,s)
           :`<input class="pole krotkie num wirt" data-wpis inputmode="numeric" data-fid="sw_${s.id}" value="${s.wirt??''}" placeholder="${s.sztuki}" title="Wirtualne sztuki – na ile sztuk liczyć dawkę tego sektora. Puste = tyle co realnych." onchange="ustawSektor('${g.id}','${s.id}','wirt',this.value)"> wirt.${s.wirt!=null&&s.sztuki>0?` <span class="znacznik" title="sektor dostaje ${fmt(s.wirt/s.sztuki*100,0)}% dawki liczonej na realne sztuki">${fmt(s.wirt/s.sztuki*100,0)}%</span>`:''}`}
           <button class="btn ikona usun" onclick="usunSektor('${g.id}','${s.id}')">✕</button></span>`).join('')}
           <button class="btn maly" onclick="dodajSektor('${g.id}')">+ Sektor</button></div>
         ${dodatkiGrupyHTML(g)}
         <label class="et" style="margin-top:8px">Uwagi do grupy (trafiają do raportu kosztów)</label><textarea class="pole" rows="1" data-fid="gu_${g.id}" onchange="ustawGrupe('${g.id}','uwagi',this.value)">${esc(g.uwagi||'')}</textarea></div>
-      <div class="liczby-g"><span>Sztuk razem</span><b>${szt}${!kgM&&ef!==szt?` <span class="cichy" style="font-weight:600">· wirt. ${fmt(ef,0)}</span>`:''}</b>${kgM?`<span>Liczone</span><b>w kg na sektor</b><span>Dawka z receptury</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>${szt>0&&P.plan>0?`<span>Wychodzi</span><b>${fmt(P.plan/szt,1,2)} kg/szt${P.recSzt>0?` · ${fmt(P.plan/szt/P.recSzt*100,0)}%`:''}</b>`:''}`:`<span>Dawka obliczona</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>`}
+      ${bz?panelBazy(g,C,szt,P,dodKg,dodZl,paszeKg):`<div class="liczby-g"><span>Sztuk razem</span><b>${szt}${!kgM&&ef!==szt?` <span class="cichy" style="font-weight:600">· wirt. ${fmt(ef,0)}</span>`:''}</b>${kgM?`<span>Liczone</span><b>w kg na sektor</b><span>Dawka z receptury</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>${szt>0&&P.plan>0?`<span>Wychodzi</span><b>${fmt(P.plan/szt,1,2)} kg/szt${P.recSzt>0?` · ${fmt(P.plan/szt/P.recSzt*100,0)}%`:''}</b>`:''}`:`<span>Dawka obliczona</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>`}
         ${st.balot>0?`<span>🌾 Na wóz ${fmt(st.balot,0)} kg</span><b>≈ ${fmt(P.balSzt,2)} kg/szt</b>`:''}
         ${!kgM&&ef!==szt&&szt>0?`<span>Skorygowana</span><b>${fmt(P.plan/szt,1,2)} kg/szt</b>`:''}
         <span>Plan na dobę</span><b>${fmt(P.plan,0)} kg</b>${rp?`<span>Wóz rano</span><b>${fmt(rp[0],0)} kg</b><span>Wóz po południu</span><b>${fmt(rp[1],0)} kg</b>`:`<span>Na jeden wóz</span><b>${fmt(P.plan/(g.zadania||1),0)} kg</b>`}
         ${dodKg>0?`<span>Dodatki ręczne</span><b>${fmt(dodKg,1)} kg/d</b>`:''}
-        <span>Koszt</span><b>${fmt(szt>0?(P.koszt+dodZl)/szt:st.koszt,2)} zł/szt/d</b><span>Koszt grupy</span><b>${fmt(P.koszt+dodZl,0)} zł/d</b></div>
+        <span>Koszt</span><b>${fmt(szt>0?(P.koszt+dodZl)/szt:st.koszt,2)} zł/szt/d</b><span>Koszt grupy</span><b>${fmt(P.koszt+dodZl,0)} zł/d</b></div>`}
     </div></div>`;
   }).join('');
   const szt=D.grupy.reduce((a,g)=>a+g.sektory.reduce((b,s)=>b+(s.sztuki||0),0),0);
   return `<div class="panel"><div class="ph"><h2>Grupy żywieniowe i sektory</h2><span class="opis">${D.grupy.length} grup · ${szt} szt</span>
     <div class="prawo"><button class="btn" data-wpis onclick="modalDP()" title="Sztuki z ostatniego pobrania z DairyPlan – co się zmieniło i porównanie z Dawkami">⇩ Sztuki z DairyPlan</button><button class="btn glowny" onclick="nowaGrupa()">+ Grupa</button></div></div>${lista||'<div class="pusto"><b>Brak grup</b>Dodaj grupę, przypisz jej recepturę i sektory.</div>'}</div>`;
 };
+// Karta grupy: blok „TMR z innej grupy” (dla grupy na bazie) i informacja dla grupy bazowej
+function blokTmr(g,C,szt){
+  const bz=bazaGrupy(g), naB=grupyNaBazie(g.id);
+  let h='';
+  if(naB.length) h+=`<div class="baza-info">🔗 <b>Ten TMR jedzie też do:</b> ${naB.map(x=>{ const n=x.sektory.reduce((a,s)=>a+(s.sztuki||0),0), kg=+x.baza.kgSzt||0; return `${esc(x.nazwa)} – ${n} ${odm(n,'krowa','krowy','krów')} × ${fmt(kg,0,2)} kg = <b>${fmt(n*kg,0)} kg</b>`; }).join(' · ')}<br><span class="cichy">Zmieniasz to na karcie ${naB.length>1?'tych grup':'tej grupy'}.</span></div>`;
+  if(!bz) return h;
+  const gb=grupa(bz.gid), kand=D.grupy.filter(x=>x.id!==g.id&&mozeBycBaza(x)), kg=+bz.kgSzt||0;
+  const sur=D.surowce.filter(s=>s.produkt!=='stmr').sort((a,b)=>(a.kat==='obj'?0:1)-(b.kat==='obj'?0:1));
+  const pz=(g.pasze||[]).map(x=>`<div class="pasza-ed"><select class="pole" onchange="ustawPasze('${g.id}','${x.id}','s',this.value)" aria-label="Pasza">${sur.map(s=>`<option value="${s.id}" ${x.s===s.id?'selected':''}>${esc(s.nazwa)}</option>`).join('')}</select>
+      <input class="pole krotkie num" inputmode="decimal" data-fid="pzk_${x.id}" value="${+x.kgSzt>0?fmtIn(x.kgSzt,2):''}" placeholder="3" onchange="ustawPasze('${g.id}','${x.id}','kgSzt',this.value)" aria-label="kg na krowę"> kg na krowę <span class="cichy">= ${fmt((+x.kgSzt||0)*szt,0)} kg</span>
+      <button class="btn ikona usun" style="margin-left:auto" onclick="usunPasze('${g.id}','${x.id}')" aria-label="Usuń paszę">✕</button></div>`).join('');
+  h+=`<label class="et">Receptura (pasze do wozu)</label>
+    <div class="baza-tmr"><span class="bt-duze">TMR z</span><select class="pole" onchange="ustawBaze('${g.id}','gid',this.value)" aria-label="Z której grupy TMR">${!gb?'<option value="">— wybierz grupę —</option>':''}${kand.map(x=>`<option value="${x.id}" ${x.id===bz.gid?'selected':''}>${esc(x.nazwa)} – ${esc(receptura(x.recepturaId)?.nazwa||'')}</option>`).join('')}</select>
+      <span class="bt-duze">×</span><input class="pole krotkie num" inputmode="decimal" data-fid="bkg_${g.id}" value="${kg>0?fmtIn(kg,2):''}" placeholder="25" onchange="ustawBaze('${g.id}','kgSzt',this.value)" aria-label="kg TMR na krowę"><span class="bt-duze">kg na krowę</span><span class="cichy">= ${fmt(kg*szt,0)} kg</span></div>
+    ${kg>0?'':'<div class="ostrz" style="margin:4px 0">Wpisz, ile kg TMR dostaje jedna krowa.</div>'}
+    ${pz}<div style="margin-top:6px"><button class="btn maly" onclick="dodajPasze('${g.id}')">+ Pasza (np. siano)</button></div>
+    <div class="cichy" style="font-size:13px;margin:6px 0 8px">TMR ${esc(nazwaD(gb?.nazwa||''))} ładuje się na wóz razem z ${esc(nazwaN(gb?.nazwa||''))}. Pasze i dodatki tej grupy wsypuje się do wozu <b>po wyładowaniu ${esc(nazwaD(gb?.nazwa||''))}</b>.</div>`;
+  return h;
+}
+function panelBazy(g,C,szt,P,dodKg,dodZl,paszeKg){
+  const Cg=C.grupy[g.id], gb=C.grupy[Cg?.baza?.gid], kg=Cg?.baza?.kgSzt||0, pz=Cg?.pasze||[], razem=kg+pz.reduce((a,x)=>a+x.kgSzt,0);
+  return `<div class="liczby-g"><span>Sztuk razem</span><b>${szt}</b>
+    <span>TMR z ${esc(nazwaD(gb?.nazwa||'?'))}</span><b>${fmt(kg,0,2)} kg/szt</b>
+    ${pz.map(x=>`<span>${esc(C.sur[x.s]?.nazwa||'?')}</span><b>${fmt(x.kgSzt,0,2)} kg/szt</b>`).join('')}
+    ${pz.length?`<span>Razem</span><b>${fmt(razem,0,2)} kg/szt</b>`:''}
+    <span>Karmienie</span><b>${Cg?.zadania||1}× dziennie</b>
+    <span>Plan na dobę</span><b>${fmt(P.plan+paszeKg,0)} kg</b>
+    ${dodKg-paszeKg>0.05?`<span>Dodatki ręczne</span><b>${fmt(dodKg-paszeKg,1)} kg/d</b>`:''}
+    <span>Koszt</span><b>${fmt(szt>0?(P.koszt+dodZl)/szt:0,2)} zł/szt/d</b><span>Koszt grupy</span><b>${fmt(P.koszt+dodZl,0)} zł/d</b></div>`;
+}
+function ustawZrodloTmr(gid,v){
+  if(poziom('dawki')<3) return;
+  const g=grupa(gid); if(!g) return;
+  if(v==='baza'){
+    if(bazaGrupy(g)) return;
+    const naMnie=grupyNaBazie(gid);
+    if(naMnie.length){ toast(`Z TMR tej grupy korzysta: ${naMnie.map(x=>x.nazwa).join(', ')}. Ta grupa musi mieć własną recepturę.`,'zly'); render(); return; }
+    const kand=D.grupy.filter(x=>x.id!==gid&&mozeBycBaza(x));
+    if(!kand.length){ toast('Nie ma innej grupy z własną recepturą, z której można brać TMR','zly'); render(); return; }
+    g.baza={gid:kand[0].id,kgSzt:0}; if(!Array.isArray(g.pasze)) g.pasze=[];
+    toast(`${g.nazwa}: wybierz grupę i wpisz, ile kg TMR dostaje jedna krowa`);
+  } else {
+    if(!bazaGrupy(g)) return;
+    delete g.baza;
+    if(!g.recepturaId) toast(`${g.nazwa}: wybierz recepturę`);
+  }
+  saveModule('grupy'); render();
+}
+function ustawBaze(gid,pole,v){
+  if(poziom('dawki')<3) return;
+  const g=grupa(gid), bz=bazaGrupy(g); if(!bz) return;
+  if(pole==='gid'){ const x=grupa(v); if(!x||x.id===gid||!mozeBycBaza(x)){ toast('Tej grupy nie można wybrać','zly'); render(); return; } bz.gid=v; }
+  else { const n=parseFloatPL(String(v).trim()||'0'); if(!Number.isFinite(n)||n<0){ toast('Wpisz kg TMR na krowę','zly'); render(); return; } bz.kgSzt=Math.round(n*100)/100; }
+  saveModule('grupy'); render();
+}
+function dodajPasze(gid){
+  if(poziom('dawki')<3) return;
+  const g=grupa(gid); if(!g) return;
+  const s=D.surowce.find(x=>/siano/i.test(x.nazwa))||D.surowce.find(x=>x.kat==='obj')||D.surowce[0]; if(!s){ toast('Najpierw dodaj surowiec w zakładce Surowce','zly'); return; }
+  if(!Array.isArray(g.pasze)) g.pasze=[];
+  g.pasze.push({id:uid('pz'),s:s.id,kgSzt:0}); saveModule('grupy'); render();
+}
+function ustawPasze(gid,id,pole,v){
+  if(poziom('dawki')<3) return;
+  const x=(grupa(gid)?.pasze||[]).find(y=>y.id===id); if(!x) return;
+  if(pole==='s') x.s=v;
+  else { const n=parseFloatPL(String(v).trim()||'0'); if(!Number.isFinite(n)||n<0){ toast('Wpisz kg na krowę','zly'); render(); return; } x.kgSzt=Math.round(n*100)/100; }
+  saveModule('grupy'); render();
+}
+function usunPasze(gid,id){
+  if(poziom('dawki')<3) return;
+  const g=grupa(gid); if(!g) return; g.pasze=(g.pasze||[]).filter(x=>x.id!==id); saveModule('grupy'); render();
+}
 function dodatkiGrupyHTML(g){
   const sur=[...D.surowce].sort((a,b)=>(a.kat==='dod'?0:1)-(b.kat==='dod'?0:1));
   const szt=g.sektory.reduce((a,s)=>a+(s.sztuki||0),0);
@@ -1661,7 +1776,8 @@ function dodatkiGrupyHTML(g){
       <span class="info">${info}</span>
       <button class="btn ikona usun" style="margin-left:auto" onclick="usunDodatek('${g.id}','${x.id}')" aria-label="Usuń dodatek">✕</button></span>`;
   }).join('');
-  return `<label class="et" style="margin-top:8px">Dodatki ręczne · wiadro = kg/szt (sztuki realne, waga z tarą ${fmt(taraWiadra(),1,2)} kg) · worek = stała ilość na wóz</label>
+  const bz=bazaGrupy(g);
+  return `${bz?`<div class="cichy" style="font-size:13px;margin-top:8px">Dodatki tej grupy wsypuje się do wozu <b>po wyładowaniu ${esc(nazwaD(grupa(bz.gid)?.nazwa||''))}</b>, przed wydaniem na tę grupę.</div>`:''}<label class="et" style="margin-top:8px">Dodatki ręczne · wiadro = kg/szt (sztuki realne, waga z tarą ${fmt(taraWiadra(),1,2)} kg) · worek = stała ilość na wóz</label>
     <div class="dodatki">${wiersze}<div><button class="btn maly" onclick="dodajDodatek('${g.id}')">+ Dodatek</button></div></div>`;
 }
 function dodajDodatek(gid){
@@ -1744,7 +1860,7 @@ function przeniesRec(rid,celId){ if(przeniesWLiscie(D.receptury,rid,celId)){ sav
 function przeniesGrupe(gid,celId){ if(przeniesWLiscie(D.grupy,gid,celId)){ saveModule('grupy'); render(); } }
 function duplikujRec(rid){ const r=receptura(rid); const k=klon(r); k.id=uid('r'); k.nazwa=r.nazwa+' (kopia)'; D.receptury.splice(D.receptury.indexOf(r)+1,0,k); saveModule('receptury'); render(); toast('Utworzono kopię receptury'); }
 function usunRec(rid){
-  const r=receptura(rid); const g=D.grupy.filter(x=>x.recepturaId===rid);
+  const r=receptura(rid); const g=D.grupy.filter(x=>!bazaGrupy(x)&&x.recepturaId===rid);
   if(g.length){ toast(`Receptura jest przypisana do: ${g.map(x=>x.nazwa).join(', ')}. Zmień im recepturę przed usunięciem.`,'zly'); return; }
   if(!confirm(`Usunąć recepturę „${r.nazwa}”?`)) return;
   D.receptury=D.receptury.filter(x=>x.id!==rid); if(UI.numerRec===rid) UI.numerRec=null; saveModule('receptury'); render();
@@ -1827,7 +1943,8 @@ function przywrocDawki(S,kursyZ){
     const G=grupa(g.id)||{id:g.id,uwagi:''};
     const sektory=sektoryGrupyC(S,g.id).map(s=>{ const o={id:s.id,nazwa:s.nazwa,sztuki:s.sztuki||0}; const bylo=(G.sektory||[]).find(x=>x.id===s.id); if(bylo&&Array.isArray(bylo.dpGr)) o.dpGr=bylo.dpGr; if(s.kgWoz!=null) o.kgWoz=s.kgWoz; else if(s.udzR!=null&&s.wirt!=null){ o.wirtR=Math.round(s.wirt*s.udzR*10)/10; o.wirtP=Math.round(s.wirt*(1-s.udzR)*10)/10; } else if(s.wirt!=null) o.wirt=s.wirt; return o; });
     const dodatki=(g.dodatki||[]).map(x=>x.tryb==='worek'?{id:x.id,s:x.s,cel:x.cel||'',tryb:'worek',kg:0,worki:x.worki,worekKg:x.worekKg}:{id:x.id,s:x.s,cel:x.cel||'',tryb:'kg',kg:x.kg,worki:1,worekKg:25});
-    return Object.assign(G,{nazwa:g.nazwa,opis:g.opis||'',recepturaId:g.recepturaId||'',zadania:g.zadania||1,kolor:g.kolor||G.kolor||'#888',dojna:!!g.dojna,tryb:g.tryb==='kg'?'kg':'szt',sektory,dodatki});
+    if(g.baza){ G.baza={gid:g.baza.gid,kgSzt:g.baza.kgSzt}; G.pasze=(g.pasze||[]).map(x=>({id:uid('pz'),s:x.s,kgSzt:x.kgSzt})); } else delete G.baza;
+    return Object.assign(G,{nazwa:g.nazwa,opis:g.opis||'',recepturaId:g.baza?(G.recepturaId||''):(g.recepturaId||''),zadania:g.zadania||1,kolor:g.kolor||G.kolor||'#888',dojna:!!g.dojna,tryb:g.tryb==='kg'?'kg':'szt',sektory,dodatki});
   });
   D.grupy=[...zZapisu,...D.grupy.filter(g=>!S.grupy[g.id])];
   if(kursyZ){
@@ -1868,7 +1985,7 @@ function nowaGrupa(){
       sektory:[{id:uid('s'),nazwa:mv('ng-s').trim()||'Sektor '+n,sztuki:Math.max(0,Math.round(liczba(mv('ng-z'))))}]});
     saveModule('grupy'); render(); }}]);
 }
-function usunGrupe(gid){ const g=grupa(gid); if(!confirm(`Usunąć grupę „${g.nazwa}” razem z sektorami? Zapisane dni zachowają jej dane.`)) return; D.grupy=D.grupy.filter(x=>x.id!==gid); saveModule('grupy'); render(); }
+function usunGrupe(gid){ const g=grupa(gid); const naMnie=grupyNaBazie(gid); if(naMnie.length){ toast(`Nie można usunąć – z TMR tej grupy korzysta: ${naMnie.map(x=>x.nazwa).join(', ')}`,'zly'); return; } if(!confirm(`Usunąć grupę „${g.nazwa}” razem z sektorami? Zapisane dni zachowają jej dane.`)) return; D.grupy=D.grupy.filter(x=>x.id!==gid); saveModule('grupy'); render(); }
 function dodajSektor(gid){ const g=grupa(gid); g.sektory.push({id:uid('s'),nazwa:'Sektor '+(g.sektory.length+1),sztuki:0}); saveModule('grupy'); render(); }
 function ustawSektor(gid,sid,pole,v){
   if(poziom('dawki')<3 && !['sztuki','wirt','wirtR','wirtP','kgWoz'].includes(pole)) return;
@@ -2064,6 +2181,7 @@ R.woz=()=>{
 // % dawki = zadane / plan wozu × sztuki wirtualne / realne (plan wozu jest już liczony na sztuki wirtualne albo kg na sektor).
 function naSzt(C,r,d,k){
   const s=C.sektory[r.sektorId], g=s?C.grupy[s.grupaId]:null, st=statRec(C,g?.recepturaId);
+  if(s&&g?.baza) return `TMR z ${esc(nazwaD(C.grupy[g.baza.gid]?.nazwa||'?'))} · ${s.sztuki>0?fmt((r.kg||0)/s.sztuki,1):'–'} kg na krowę`;
   if(!s||!(st.kg>0)) return '';
   const ef=efSzt(s), rozne=s.sztuki>0&&Math.abs(ef-s.sztuki)>=0.5;
   let pd='';
@@ -2096,8 +2214,8 @@ function kartaWozu(d,C,k){
   const mozna=poziom('woz')>=2&&!UI.numWozy;
   const linie=(m.ndN>0?`<div class="kl kl-ndp"><span>♻ Niedojady <span class="cichy">– wsypać jako pierwsze</span></span><b>${fmt(m.ndN,0)} kg</b></div>`:'')+k.rozdzial.map(r=>{ const s=C.sektory[r.sektorId], ns=naSzt(C,r,d,k);
     return `<div class="kl" ${mozna?`data-drag="sek" data-id="${r.sektorId}" data-z="${k.id}" data-duch-tekst="${esc(s?.nazwa||'')}"`:''}><span>${mozna?'<i class="uchwyt kl-uch" aria-hidden="true">⋮⋮</i>':''}${esc(s?.nazwa||'(usunięty sektor)')}${ns?` <span class="cichy">– ${ns}</span>`:''}</span><b>${fmt(r.kg,0)} kg</b></div>`; }).join('');
-  const worki=dods.filter(o=>o.tryb==='worek').reduce((a,o)=>a+(o.worki||0),0), wiadro=dods.some(o=>o.tryb!=='worek');
-  const dodTxt=[worki?`+ ${fmt(worki,0,2)} ${odm(worki,'worek','worki','worków')}`:'',wiadro?'+ wiadro':''].filter(Boolean).join(' · ');
+  const worki=dods.filter(o=>o.tryb==='worek').reduce((a,o)=>a+(o.worki||0),0), wiadro=dods.some(o=>o.tryb==='kg'), paszeN=[...new Set(dods.filter(o=>o.tryb==='pasza').map(o=>C.sur[o.s]?.nazwa||'?'))];
+  const dodTxt=[worki?`+ ${fmt(worki,0,2)} ${odm(worki,'worek','worki','worków')}`:'',wiadro?'+ wiadro':'',...paszeN.map(n=>'+ '+esc(n.toLowerCase()))].filter(Boolean).join(' · ');
   const num=UI.numWozy?((UI.numLista||[]).indexOf(k.id)+1):nr;
   const skala=Math.max(m.razem,1);
   return `<div class="kurs karta-w ${UI.wozOtw===k.id?'otw':''} ${UI.numWozy?'num':''}" data-zawsze data-drop="kurs" data-accept="sek nd kurs" data-id="${k.id}" data-swiezy="kurs_${k.id}" onclick="otworzWoz('${k.id}',event)">
@@ -2144,16 +2262,48 @@ function szczegolyWozu(d,C,A,k){
     <div class="kurs-wiersze">${(wiersze||ndW)?`<div class="kw nag"><span></span><span style="text-align:left">Sektor</span><span class="ukr">szt</span><span class="ukr">plan kg</span><span>zadane kg</span><span>kg/szt</span><span>% planu</span><span></span></div>`:''}${ndW}${wiersze}</div>
     ${m.ndN>0?`<div class="cichy" style="font-size:12.5px;padding:0 12px 6px">Niedojady zastępują część świeżej paszy – świeże składniki są pomniejszone o ${fmt(m.ndN,0)} kg, a sektory dostają tyle, ile wpisano.</div>`:''}
     ${dodatkiKursuHTML(C,dods)}
+    ${krokiHTML(krokiWozu(d,C,k))}
     <div class="upusc">Upuść tu sektor albo niedojady</div></div>`;
+}
+// Kolejność krok po kroku dla wozu, w którym coś dosypuje się przed wydaniem na sektor (np. grupa na bazie TMR innej grupy):
+// 1. załaduj wg receptury; potem dla każdego sektora: (wsyp i wymieszaj) → wyładuj. Grupa bazowa zawsze wyładowuje się pierwsza.
+function krokiWozu(d,C,k){
+  const dods=dodatkiKursu(d,C,k), przed=dods.filter(o=>o.cel); if(!przed.length) return null;
+  const m=masaKursu(d,k), rec=C.receptury[k.recepturaId], nazwa=o=>esc(C.sur[o.s]?.nazwa||'?');
+  const ndR=sid=>alokacjeKursu(d,k.id).filter(x=>x.a.sektorId===sid).reduce((a,x)=>a+(x.a.kg||0),0);
+  const naSek=sid=>dods.reduce((a,o)=>a+(o.sektory[sid]||0),0);
+  const kol=k.rozdzial.map((r,i)=>({r,i,p:C.grupy[C.sektory[r.sektorId]?.grupaId]?.baza?1:0})).sort((a,b)=>a.p-b.p||a.i-b.i).map(x=>x.r);
+  const zal=m.razem-przed.reduce((a,o)=>a+o.kg,0), K=[];
+  K.push({typ:'laduj',kg:zal,html:`Załaduj wóz według receptury <b>${esc(rec?.nazwa||'?')}</b>${m.ndN>0?' (razem z niedojadami)':''}.`});
+  let zostaje=zal;
+  kol.forEach((r,i)=>{
+    const s=C.sektory[r.sektorId], dos=przed.filter(o=>o.cel===r.sektorId);
+    if(dos.length){
+      const ile=dos.reduce((a,o)=>a+o.kg,0); zostaje+=ile;
+      const wb=wiadraKursu(dos).flatMap(w=>w.poz);
+      const poz=[...dos.filter(o=>o.tryb==='pasza').map(o=>`<b>${nazwa(o)} ${fmt(o.kg,0)} kg</b>`),
+        ...dos.filter(o=>o.tryb==='worek').map(o=>`<b>${nazwa(o)}</b> ${fmt(o.worki,0,2)} × worek ${fmt(o.worekKg,0,2)} kg`),
+        ...wb.map(p=>`<b>${nazwa(p.o)} ${fmt(p.o.kg,1)} kg</b> <span class="krok-waga">(wiadro – waga ${fmt(p.waga,1)} kg)</span>`)];
+      K.push({typ:'wsyp',kg:ile,html:`Wsyp do wozu: ${poz.join(' · ')}. <b>Wymieszaj.</b>`});
+    }
+    const kg=(r.kg||0)+ndR(r.sektorId)+naSek(r.sektorId), ost=i===kol.length-1; zostaje-=kg;
+    K.push({typ:'wyladuj',kg,html:`${ost&&kol.length>1?'Wyładuj resztę na':'Wyładuj na'} <b>${esc(nazwaB(s?.nazwa||'?'))}</b>.${!ost&&zostaje>0.5?` Na wozie zostaje <b>${fmt(zostaje,0)} kg</b>.`:''}`});
+  });
+  return K;
+}
+function krokiHTML(K){
+  if(!K) return '';
+  return `<div class="kroki-woz"><div class="kroki-tyt">Kolejność – krok po kroku</div>${K.map((x,i)=>`<div class="krok ${x.typ}"><span class="krok-nr">${i+1}</span><span class="krok-t">${x.html}</span><b class="krok-kg">${fmt(x.kg,x.typ==='wsyp'?1:0)} kg</b></div>`).join('')}</div>`;
 }
 // Dodatki ręczne w karcie wozu: worki i wiadro do wozu, potem dosypki przed konkretnymi sektorami
 function dodatkiKursuHTML(C,dods){
   if(!dods.length) return '';
-  const wiadra=wiadraKursu(dods), worki=dods.filter(o=>o.tryb==='worek');
-  const gdzie=cel=>cel?`przed wydaniem na <b>${esc(C.sektory[cel]?.nazwa||'?')}</b>`:'do wozu';
+  const wiadra=wiadraKursu(dods), worki=dods.filter(o=>o.tryb==='worek'), pasze=dods.filter(o=>o.tryb==='pasza');
+  const gdzie=cel=>cel?`przed wydaniem na <b>${esc(nazwaB(C.sektory[cel]?.nazwa||'?'))}</b>`:'do wozu';
+  const wP=pasze.map(o=>`<div class="w">🌾 <b>${esc(C.sur[o.s]?.nazwa||'?')}</b> ${fmt(o.kg,0)} kg <span class="waga">${gdzie(o.cel)} · na wadze wozu</span></div>`).join('');
   const wW=worki.map(o=>`<div class="w">🛍 <b>${esc(C.sur[o.s]?.nazwa||'?')}</b> ${fmt(o.worki,0,2)} ${odm(o.worki,'worek','worki','worków')} × ${fmt(o.worekKg,0,2)} kg = <b>${fmt(o.kg,1)} kg</b> <span class="waga">${gdzie(o.cel)}</span></div>`).join('');
   const wB=wiadra.map(w=>`<div class="w">🪣 ${w.poz.map(p=>`<b>${esc(C.sur[p.o.s]?.nazwa||'?')}</b> ${fmt(p.o.kg,1)} kg`).join(' · ')} <span class="waga">${gdzie(w.cel)} · waga z wiadrem: ${w.poz.map(p=>fmt(p.waga,1)).join(' → ')} kg</span></div>`).join('');
-  return `<div class="kurs-dod"><span class="tyt">Dodatki ręczne</span>${wW}${wB}</div>`;
+  return `<div class="kurs-dod"><span class="tyt">${pasze.length?'Pasze i dodatki ręczne':'Dodatki ręczne'}</span>${wP}${wW}${wB}</div>`;
 }
 // Dodatki ręczne dnia do odważania: worki (bez ważenia) i wiadra (odczyt wagi narastająco od tary), w kolejności wozów
 function wierszeOdwazania(d,C){
@@ -2347,7 +2497,9 @@ function ulozKursy(){
   // Każda grupa ma własne wozy (ta sama receptura dla dwóch grup = osobne załadunki); duża grupa dzieli się wg pojemności.
   // Najpierw pierwsze wozy wszystkich grup, potem drugie. Sektory z dosypką „przed wydaniem” idą na koniec wozu.
   [1,2,3].forEach(z=>{
+    const ostatni={};
     grupyC(C).forEach(g=>{
+      if(g.baza) return;   // grupy na bazie TMR innej grupy – niżej, na wóz grupy bazowej
       if((g.zadania||1)<z) return;
       if(!g.recepturaId){ if(z===1) brakRec.push(g.nazwa); return; }
       const dosyp=new Set((g.dodatki||[]).filter(x=>x.cel).map(x=>x.cel));
@@ -2357,6 +2509,18 @@ function ulozKursy(){
         const pk=planSekZad(C,s.id,z), kg=Math.round(pk); if(kg<=0) return;
         if(!b || (poj>0 && suma+kg>poj && b.rozdzial.length)){ b={id:uid('k'),wozId:D.wozy[0]?.id||'',recepturaId:g.recepturaId,zadanie:z,rozdzial:[]}; kursy.push(b); suma=0; }
         b.rozdzial.push({sektorId:s.id,kg,plan:Math.round(pk*100)/100}); suma+=kg;
+      });
+      if(b) ostatni[g.id]=b;
+    });
+    // grupa na bazie TMR innej grupy: na końcu ostatniego wozu grupy bazowej (najpierw wyładowuje się grupa bazowa)
+    grupyC(C).filter(g=>g.baza).forEach(g=>{
+      if((g.zadania||1)<z) return;
+      if(!g.recepturaId){ if(z===1) brakRec.push(g.nazwa); return; }
+      let b=ostatni[g.baza.gid]||null;
+      sektoryGrupyC(C,g.id).forEach(s=>{
+        const pk=planSekZad(C,s.id,z), kg=Math.round(pk); if(kg<=0) return;
+        if(!b){ b={id:uid('k'),wozId:D.wozy[0]?.id||'',recepturaId:g.recepturaId,zadanie:z,rozdzial:[]}; kursy.push(b); }
+        b.rozdzial.push({sektorId:s.id,kg,plan:Math.round(pk*100)/100});
       });
     });
   });
@@ -2562,7 +2726,7 @@ function drukujKartyWybrane(ids){
   const lista=kursyWKolejnosci(d).filter(k=>ids.includes(k.id));
   if(!lista.length) return;
   const karty=lista.map(k=>{
-    const st=statRec(C,k.recepturaId), m=masaKursu(d,k), dods=dodatkiKursu(d,C,k);
+    const st=statRec(C,k.recepturaId), m=masaKursu(d,k), dods=dodatkiKursu(d,C,k), K=krokiWozu(d,C,k);
     let nar=0;
     // niedojady: pierwsze do wozu, zastępują część świeżej paszy
     const zrNd=n=>esc((C.sektory[n.sektorId]||kontekst(dataPlus(UI.data,-1)).sektory[n.sektorId])?.nazwa||'?');
@@ -2587,8 +2751,9 @@ function drukujKartyWybrane(ids){
         `<tr><td class="l"><b>${esc(s?.nazwa||'?')}</b> (${esc(C.grupy[s?.grupaId]?.nazwa||'')})${ns?` – ${ns}`:''}</td><td>${s?.sztuki??''}</td><td><b>${fmt((r.kg||0)+ndR+dS,0)}</b></td><td>${s&&s.sztuki?fmt(((r.kg||0)+ndR+dS)/s.sztuki,1):''}</td><td style="width:40px"></td></tr>`; }).join('');
     return `<div class="karta"><h2 style="margin-top:0;font-size:15px">Wóz ${numerKursu(d,k.id)} · ${esc(C.receptury[k.recepturaId]?.nazwa||'bez receptury')}</h2>
       <table class="duze"><thead><tr><th>Kolejność</th><th class="l">Surowiec</th><th>kg/szt</th><th>Załadować kg</th><th>Narastająco kg</th><th>✓</th></tr></thead><tbody>${ndPierw}${wiersze}${dodWier}${ndS}
-      <tr class="suma"><td></td><td class="l">RAZEM WÓZ</td><td>${fmt(st.kg,1,2)}${st.balot>0?' + 🌾':''}</td><td class="razem">${fmt(m.razem,0)}</td><td></td><td></td></tr></tbody></table>
-      <table class="duze"><thead><tr><th class="l">Rozwieźć na sektory (w tej kolejności)</th><th>Sztuk</th><th>kg</th><th>kg/szt</th><th>✓</th></tr></thead><tbody>${rozw}</tbody></table></div>`;
+      <tr class="suma"><td></td><td class="l">${K?'RAZEM ZAŁADUNEK (krok 1)':'RAZEM WÓZ'}</td><td>${fmt(st.kg,1,2)}${st.balot>0?' + 🌾':''}</td><td class="razem">${fmt(K?nar:m.razem,0)}</td><td></td><td></td></tr></tbody></table>
+      ${K?`<table class="duze kroki"><thead><tr><th>Krok</th><th class="l">Co zrobić (w tej kolejności)</th><th>kg</th><th>✓</th></tr></thead><tbody>${K.map((x,i)=>`<tr><td class="nr">${i+1}</td><td class="l">${x.html.replace(/<span class="krok-waga">/g,'<span>')}</td><td><b>${fmt(x.kg,x.typ==='wsyp'?1:0)}</b></td><td style="width:40px"></td></tr>`).join('')}</tbody></table>`
+        :`<table class="duze"><thead><tr><th class="l">Rozwieźć na sektory (w tej kolejności)</th><th>Sztuk</th><th>kg</th><th>kg/szt</th><th>✓</th></tr></thead><tbody>${rozw}</tbody></table>`}</div>`;
   }).join('');
   drukuj('Karty załadunku '+UI.data,naglowekDruku(lista.length===1?'Karta załadunku wozu':'Karty załadunku wozów',UI.data)+karty
     +(d?.uwagi?`<div class="uw"><b>Uwagi:</b> ${esc(d.uwagi)}</div>`:''));
@@ -2605,12 +2770,17 @@ function tabeleKosztow(data){
   const surs=surowceKolejnosc(C).filter(s=>(A.zuz[s]||0)>0.0001);
   const katy=['obj','tres','dod'];
   const plan=g=>g.zPlanu?' *':'';
-  const opisG=g=>`${esc(g.nazwa)}${g.opis?`<br><span style="font-weight:400">(${esc(g.opis)})</span>`:''}<br><span style="font-weight:400">${g.sztuki} szt${g.maWirt?` (wirt. ${fmt(g.efSzt,0)})`:''}${g.wKg?' (w kg na sektor)':''}${plan(g)}</span>`;
+  const opisG=g=>`${esc(g.nazwa)}${g.opis?`<br><span style="font-weight:400">(${esc(g.opis)})</span>`:''}${g.baza?`<br><span style="font-weight:400">TMR z ${esc(nazwaD(C.grupy[g.baza.gid]?.nazwa||'?'))}</span>`:''}<br><span style="font-weight:400">${g.sztuki} szt${g.maWirt?` (wirt. ${fmt(g.efSzt,0)})`:''}${g.wKg?' (w kg na sektor)':''}${plan(g)}</span>`;
   // Sekcja 1
   let s1=`<table class="t"><thead><tr><th class="l">Surowiec (cena zł/kg)</th>${G.map(g=>`<th>${opisG(g)}</th>`).join('')}</tr></thead><tbody>`;
+  // grupa na bazie TMR innej grupy: jedna pozycja „TMR z …” zamiast rozpisanych składników tego TMR
+  [...new Set(G.filter(g=>g.baza).map(g=>g.baza.gid))].forEach(bid=>{
+    s1+=`<tr><td class="l"><b>TMR z ${esc(nazwaD(C.grupy[bid]?.nazwa||'?'))}</b></td>${G.map(g=>{ if(g.baza?.gid!==bid) return '<td>–</td>'; const kg=g.swiezeKg/g.sztuki;
+      return `<td><b>${fmt(kg,2)}</b>${g.swiezeKg>0?`<br><span style="font-size:11px;font-weight:400">${fmt(g.tmrKoszt/g.swiezeKg,3)} zł/kg</span>`:''}</td>`; }).join('')}</tr>`;
+  });
   katy.forEach(k=>{
     const ss=surs.filter(s=>C.sur[s]?.kat===k); if(!ss.length) return;
-    s1+=ss.map(s=>`<tr><td class="l"><span class="kat-kropka" style="background:${KAT_KOL[k]}"></span>${esc(C.sur[s].nazwa)} <span class="cichy">(${cenaKg(C.ceny[s])})</span></td>${G.map(g=>{ const v=(g.zuz[s]||0)/g.sztuki; return `<td>${v>0.00001?fmt(v,2):'–'}</td>`; }).join('')}</tr>`).join('');
+    s1+=ss.map(s=>`<tr><td class="l"><span class="kat-kropka" style="background:${KAT_KOL[k]}"></span>${esc(C.sur[s].nazwa)} <span class="cichy">(${cenaKg(C.ceny[s])})</span></td>${G.map(g=>{ const v=((g.zuz[s]||0)-(g.baza?(g.tmrZuz[s]||0):0))/g.sztuki; return `<td>${v>0.00001?fmt(v,2):'–'}</td>`; }).join('')}</tr>`).join('');
   });
   const maNd=G.some(g=>g.ndKg>0);
   if(maNd) s1+=`<tr><td class="l">♻ Niedojady domieszane</td>${G.map(g=>`<td>${g.ndKg>0?fmt(g.ndKg/g.sztuki,2):'–'}</td>`).join('')}</tr>`;
@@ -2646,6 +2816,7 @@ function tabeleKosztow(data){
   // Uwagi
   const uw=[];
   if(G.some(g=>g.zPlanu)) uw.push('* Sektory bez wozów w tym dniu liczone wg dawki obliczonej (plan).');
+  G.filter(g=>g.baza).forEach(g=>uw.push(`${esc(g.nazwa)}: TMR z ${esc(nazwaD(C.grupy[g.baza.gid]?.nazwa||'?'))} (${fmt(g.baza.kgSzt,0,2)} kg/szt) – w tabeli 1 jako jedna pozycja, a jego składniki są w zużyciu stada (tabela 2) i w kategoriach pasz (tabela 4).`));
   G.filter(g=>g.maWirt).forEach(g=>uw.push(`${esc(g.nazwa)}: dawka obliczona liczona na ${fmt(g.efSzt,0)} wirtualnych sztuk (${g.sztuki} realnych); koszt na sztukę liczony na realne sztuki.`));
   D.grupy.forEach(g=>{ if(g.uwagi&&G.some(x=>x.id===g.id)) uw.push(esc(g.nazwa)+': '+esc(g.uwagi)); });
   D.receptury.forEach(r=>{ if(r.uwagi&&G.some(g=>g.recepturaId===r.id)) uw.push(esc(r.nazwa)+': '+esc(r.uwagi)); });
@@ -2699,7 +2870,7 @@ function tabelaRealizacji(data){
   const body=G.map(g=>{
     const rec=planGrupy(A.C,g.id).recSzt;   // z balotem „na wóz” przeliczonym na sztuki realne
     const go={sztuki:g.sztuki,obl:g.obl,planKg:g.planKg,rec,zadana:g.zadanaKg/g.sztuki,ndKg:g.ndKg,zebr:g.pobranaOk?g.zebrane:null,pobrana:g.pobrana,zrodlo:g.zPlanu===g.sektory.length?'plan':g.zPlanu?'wozy + plan':'wozy'};
-    return wiersz(go,'pod',`<span class="kat-kropka" style="background:${g.kolor}"></span><b>${esc(g.nazwa)}</b>${g.maWirt?` <span class="cichy">(wirt. ${fmt(g.efSzt,0)})</span>`:''}${g.wKg?' <span class="cichy">(w kg)</span>':''}`)+
+    return wiersz(go,'pod',`<span class="kat-kropka" style="background:${g.kolor}"></span><b>${esc(g.nazwa)}</b>${g.baza?` <span class="cichy">(TMR z ${esc(nazwaD(A.C.grupy[g.baza.gid]?.nazwa||'?'))})</span>`:''}${g.maWirt?` <span class="cichy">(wirt. ${fmt(g.efSzt,0)})</span>`:''}${g.wKg?' <span class="cichy">(w kg)</span>':''}`)+
       (g.sektory.length>1?g.sektory.map(s=>wiersz({...s,rec,zebr:s.pobrana!=null?(s.zebraneJutro||0):null,zrodlo:s.zPlanu?'plan':'wozy'},'','&nbsp;&nbsp;&nbsp;'+esc(s.nazwa)+(s.kgWoz!=null?` <span class="cichy">(${fmt(s.kgWoz,0)} kg/wóz)</span>`:s.wirt!=null?` <span class="cichy">(wirt. ${s.wirt})</span>`:''))).join(''):'');
   }).join('');
   return `<table class="t"><thead><tr><th class="l">Grupa / sektor</th><th>Szt</th><th>Obliczona<br>kg/szt</th><th title="dawka z receptury przypiętej do grupy (sam TMR, bez dodatków ręcznych)">Receptura<br>kg/szt</th><th title="obliczony TMR na sztukę (bez dodatków ręcznych) minus receptura">Różnica<br>kg/szt</th><th title="różnica w % receptury">Różnica<br>%</th><th>Zadana<br>kg/szt</th><th>Zadana /<br>obliczona</th><th>♻ domieszane<br>kg</th><th>Niedojady<br>nast. dnia kg</th><th>Pobrana<br>kg/szt</th><th>Pobrana /<br>obliczona</th><th class="l">Źródło</th></tr></thead><tbody>${body}</tbody></table>`;
