@@ -1174,8 +1174,9 @@ function kontekstBiezacy(){
     if(kgTryb) grupy[g.id].tryb='kg';
     (g.sektory||[]).forEach((s,j)=>{ sektory[s.id]={nazwa:s.nazwa,sztuki:s.sztuki||0,grupaId:g.id,kolejnosc:j};
       if(kgTryb){ const kg=Math.max(0,+s.kgWoz||0); sektory[s.id].kgWoz=kg; sektory[s.id].wirt=recKg>0?Math.round(kg*(g.zadania||1)/recKg*10000)/10000:0; }
-      else if(!bz) {
+      else {
         if(s.wirt!=null&&s.wirt!=='') sektory[s.id].wirt=+s.wirt;
+        if(bz) return;
         // 2× dziennie: osobne sztuki wirtualne na wóz rano i po południu (puste = połowa sztuk wirt./realnych); razem = sztuki na dobę
         if((g.zadania||1)===2 && (wirtJest(s.wirtR)||wirtJest(s.wirtP))){
           const pol=efSzt(sektory[s.id])/2, r=wirtJest(s.wirtR)?+s.wirtR:pol, p=wirtJest(s.wirtP)?+s.wirtP:pol;
@@ -1230,7 +1231,7 @@ function udzialWGrupie(C,sid){
 // tryb sztuk – receptura na sztukę × sztuki (wirt.) + udział w balotach grupy (balot na wóz × ile razy dziennie)
 function planSek(C,sid){
   const s=C.sektory[sid]; if(!s) return 0; const g=C.grupy[s.grupaId], z=g?.zadania||1;
-  if(g?.baza) return (g.baza.kgSzt||0)*(s.sztuki||0);
+  if(g?.baza) return (g.baza.kgSzt||0)*efSzt(s);
   if(s.kgWoz!=null) return Math.max(0,+s.kgWoz||0)*z;
   const st=statRec(C,g?.recepturaId);
   return st.kg*efSzt(s)+(st.balot>0?st.balot*z*udzialWGrupie(C,sid):0);
@@ -1306,7 +1307,7 @@ function dodatkiKursu(d,C,k){
           const tot=cc.reduce((a,r)=>a+(r.kg||0),0);
           cc.forEach(r=>{ o.sektory[r.sektorId]=o.kg*(tot>0?(r.kg||0)/tot:1/cc.length); o.szt+=C.sektory[r.sektorId]?.sztuki||0; });
         } else {
-          cc.forEach(r=>{ const szt=C.sektory[r.sektorId]?.sztuki||0, kg=(x.kg||0)*szt*udzial(r.sektorId); o.sektory[r.sektorId]=kg; o.kg+=kg; o.szt+=szt; });
+          cc.forEach(r=>{ const sk=C.sektory[r.sektorId], szt=tryb==='pasza'?efSzt(sk):(sk?.sztuki||0), kg=(x.kg||0)*szt*udzial(r.sektorId); o.sektory[r.sektorId]=kg; o.kg+=kg; o.szt+=sk?.sztuki||0; });
         }
         if(o.kg>0.0001) out.push(o);
       });
@@ -1323,7 +1324,7 @@ function wiadraKursu(dods){
 // Dodatki sektora w dniu bez wozów (plan): kg na dobę wg surowca
 function dodatkiPlanSektora(C,sid){
   const s=C.sektory[sid], g=s?C.grupy[s.grupaId]:null, o={}; if(!g) return o;
-  if(g.baza) (g.pasze||[]).forEach(p=>{ const kg=(p.kgSzt||0)*(s.sztuki||0); if(kg>0) o[p.s]=(o[p.s]||0)+kg; });
+  if(g.baza) (g.pasze||[]).forEach(p=>{ const kg=(p.kgSzt||0)*efSzt(s); if(kg>0) o[p.s]=(o[p.s]||0)+kg; });
   if(!g.dodatki) return o;
   const ss=sektoryGrupyC(C,s.grupaId);
   g.dodatki.forEach(x=>{
@@ -1654,7 +1655,7 @@ R._grupy=C=>{
     const rp=dwa&&g.sektory.some(s=>C.sektory[s.id]?.udzR!=null)?[1,2].map(z=>g.sektory.reduce((a,s)=>a+planSekZad(C,s.id,z),0)):null;
     const kgSektora=s=>{ const kg=(+s.kgWoz||0)*(g.zadania||1), na=s.sztuki>0?kg/s.sztuki:null; return na==null||!(kg>0)?'':` <span class="znacznik" title="kg TMR na sztukę na dobę i % dawki obliczonej z receptury (${fmt(P.recSzt,1,2)} kg/szt); bez dodatków ręcznych">${fmt(na,1)} kg/szt${P.recSzt>0?` · ${fmt(na/P.recSzt*100,0)}%`:''}</span>`; };
     let dodKg=0, dodZl=0; g.sektory.forEach(s=>Object.entries(dodatkiPlanSektora(C,s.id)).forEach(([sid,kg])=>{ dodKg+=kg; dodZl+=kg*(C.ceny[sid]||0)/1000; }));
-    const paszeKg=(C.grupy[g.id]?.pasze||[]).reduce((a,x)=>a+x.kgSzt*szt,0);
+    const paszeKg=(C.grupy[g.id]?.pasze||[]).reduce((a,x)=>a+x.kgSzt*ef,0);
     return `<div class="grupa" data-drop="grp" data-accept="grp" data-id="${g.id}"><div class="kol" style="background:${g.kolor}" title="Zmień kolor" onclick="kolorGrupy('${g.id}')"></div><div class="tresc">
       <div><div class="g-gora"><span class="uchwyt" data-drag="grp" data-id="${g.id}" data-duch-tekst="${esc(g.nazwa)}" title="Przeciągnij, żeby przestawić grupę">⋮⋮</span><span class="strz"><button ${i===0?'disabled':''} onclick="przesunGrupe('${g.id}',-1)">▲</button><button ${i===D.grupy.length-1?'disabled':''} onclick="przesunGrupe('${g.id}',1)">▼</button></span>
         <input class="pole nazwa" data-fid="gn_${g.id}" value="${esc(g.nazwa)}" onchange="ustawGrupe('${g.id}','nazwa',this.value)">
@@ -1665,16 +1666,16 @@ R._grupy=C=>{
         <div class="g-gora" style="margin-top:8px">${bz?`<span class="cichy">Karmienie jak ${esc(gb?.nazwa||'?')}: <b>${C.grupy[g.id]?.zadania||1}× dziennie</b></span>`:`<span class="przel" title="Ile razy dziennie zadawana – dawka dobowa dzieli się na tyle wozów">${[1,2].map(z=>`<button class="${(g.zadania||1)===z?'akt':''}" onclick="ustawGrupe('${g.id}','zadania',${z})">${z}× dziennie</button>`).join('')}</span>`}
           <label class="cichy" style="display:flex;gap:5px;align-items:center"><input type="checkbox" ${g.dojna?'checked':''} onchange="ustawGrupe('${g.id}','dojna',this.checked)"> krowy dojne</label></div>
         ${bz?'':`<div class="g-gora" style="margin-top:8px"><span class="cichy" style="font-weight:600">Liczymy na:</span><span class="przel" title="sztuki: ilość TMR = receptura × sztuki (wirtualne) · kg: na każdy wóz wpisujesz kg TMR dla sektora"><button class="${kgM?'':'akt'}" onclick="ustawTryb('${g.id}','szt')">sztuki</button><button class="${kgM?'akt':''}" onclick="ustawTryb('${g.id}','kg')">kg TMR na sektor</button></span></div>`}</div>
-      <div>${blokTmr(g,C,szt)}<label class="et">${bz?'Sektory · sztuki (same ustawiają się z DairyPlan)':kgM?'Sektory · sztuki realne · kg TMR na jeden wóz (stałe – nie zmieniają się ze sztukami)':dwa?'Sektory · sztuki realne · wirt. rano / po południu = na ile sztuk liczyć każdy wóz (razem = sztuki na dobę; puste = po połowie)':'Sektory · sztuki realne · wirt. = na ile sztuk liczyć dawkę (puste = jak realne)'}</label><div class="sektory">${g.sektory.map(s=>`<span class="sektor-ed"><input class="pole" style="width:120px" data-fid="sen_${s.id}" value="${esc(s.nazwa)}" onchange="ustawSektor('${g.id}','${s.id}','nazwa',this.value)">
+      <div>${blokTmr(g,C,ef)}<label class="et">${bz?'Sektory · sztuki realne (same ustawiają się z DairyPlan) · wirt. = na ile krów liczyć TMR i pasze, np. gdy za chwilę dojdą krowy z innej grupy (puste = jak realne)':kgM?'Sektory · sztuki realne · kg TMR na jeden wóz (stałe – nie zmieniają się ze sztukami)':dwa?'Sektory · sztuki realne · wirt. rano / po południu = na ile sztuk liczyć każdy wóz (razem = sztuki na dobę; puste = po połowie)':'Sektory · sztuki realne · wirt. = na ile sztuk liczyć dawkę (puste = jak realne)'}</label><div class="sektory">${g.sektory.map(s=>`<span class="sektor-ed"><input class="pole" style="width:120px" data-fid="sen_${s.id}" value="${esc(s.nazwa)}" onchange="ustawSektor('${g.id}','${s.id}','nazwa',this.value)">
           <input class="pole krotkie num" data-wpis inputmode="numeric" data-fid="ss_${s.id}" value="${s.sztuki}" onchange="ustawSektor('${g.id}','${s.id}','sztuki',this.value)"> szt
-          ${bz?'':kgM?`<input class="pole num kgw" data-wpis inputmode="numeric" data-fid="skg_${s.id}" value="${s.kgWoz??''}" placeholder="kg" title="kg TMR dla tego sektora na każdy wóz" onchange="ustawSektor('${g.id}','${s.id}','kgWoz',this.value)" aria-label="kg TMR na wóz"> kg/wóz${kgSektora(s)}`
+          ${kgM?`<input class="pole num kgw" data-wpis inputmode="numeric" data-fid="skg_${s.id}" value="${s.kgWoz??''}" placeholder="kg" title="kg TMR dla tego sektora na każdy wóz" onchange="ustawSektor('${g.id}','${s.id}','kgWoz',this.value)" aria-label="kg TMR na wóz"> kg/wóz${kgSektora(s)}`
           :dwa?wirtRanoPop(g,s)
           :`<input class="pole krotkie num wirt" data-wpis inputmode="numeric" data-fid="sw_${s.id}" value="${s.wirt??''}" placeholder="${s.sztuki}" title="Wirtualne sztuki – na ile sztuk liczyć dawkę tego sektora. Puste = tyle co realnych." onchange="ustawSektor('${g.id}','${s.id}','wirt',this.value)"> wirt.${s.wirt!=null&&s.sztuki>0?` <span class="znacznik" title="sektor dostaje ${fmt(s.wirt/s.sztuki*100,0)}% dawki liczonej na realne sztuki">${fmt(s.wirt/s.sztuki*100,0)}%</span>`:''}`}
           <button class="btn ikona usun" onclick="usunSektor('${g.id}','${s.id}')">✕</button></span>`).join('')}
           <button class="btn maly" onclick="dodajSektor('${g.id}')">+ Sektor</button></div>
         ${dodatkiGrupyHTML(g)}
         <label class="et" style="margin-top:8px">Uwagi do grupy (trafiają do raportu kosztów)</label><textarea class="pole" rows="1" data-fid="gu_${g.id}" onchange="ustawGrupe('${g.id}','uwagi',this.value)">${esc(g.uwagi||'')}</textarea></div>
-      ${bz?panelBazy(g,C,szt,P,dodKg,dodZl,paszeKg):`<div class="liczby-g"><span>Sztuk razem</span><b>${szt}${!kgM&&ef!==szt?` <span class="cichy" style="font-weight:600">· wirt. ${fmt(ef,0)}</span>`:''}</b>${kgM?`<span>Liczone</span><b>w kg na sektor</b><span>Dawka z receptury</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>${szt>0&&P.plan>0?`<span>Wychodzi</span><b>${fmt(P.plan/szt,1,2)} kg/szt${P.recSzt>0?` · ${fmt(P.plan/szt/P.recSzt*100,0)}%`:''}</b>`:''}`:`<span>Dawka obliczona</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>`}
+      ${bz?panelBazy(g,C,szt,ef,P,dodKg,dodZl,paszeKg):`<div class="liczby-g"><span>Sztuk razem</span><b>${szt}${!kgM&&ef!==szt?` <span class="cichy" style="font-weight:600">· wirt. ${fmt(ef,0)}</span>`:''}</b>${kgM?`<span>Liczone</span><b>w kg na sektor</b><span>Dawka z receptury</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>${szt>0&&P.plan>0?`<span>Wychodzi</span><b>${fmt(P.plan/szt,1,2)} kg/szt${P.recSzt>0?` · ${fmt(P.plan/szt/P.recSzt*100,0)}%`:''}</b>`:''}`:`<span>Dawka obliczona</span><b>${fmt(P.recSzt,1,2)} kg/szt</b>`}
         ${st.balot>0?`<span>🌾 Na wóz ${fmt(st.balot,0)} kg</span><b>≈ ${fmt(P.balSzt,2)} kg/szt</b>`:''}
         ${!kgM&&ef!==szt&&szt>0?`<span>Skorygowana</span><b>${fmt(P.plan/szt,1,2)} kg/szt</b>`:''}
         <span>Plan na dobę</span><b>${fmt(P.plan,0)} kg</b>${rp?`<span>Wóz rano</span><b>${fmt(rp[0],0)} kg</b><span>Wóz po południu</span><b>${fmt(rp[1],0)} kg</b>`:`<span>Na jeden wóz</span><b>${fmt(P.plan/(g.zadania||1),0)} kg</b>`}
@@ -1690,7 +1691,7 @@ R._grupy=C=>{
 function blokTmr(g,C,szt){
   const bz=bazaGrupy(g), naB=grupyNaBazie(g.id);
   let h='';
-  if(naB.length) h+=`<div class="baza-info">🔗 <b>Ten TMR jedzie też do:</b> ${naB.map(x=>{ const n=x.sektory.reduce((a,s)=>a+(s.sztuki||0),0), kg=+x.baza.kgSzt||0; return `${esc(x.nazwa)} – ${n} ${odm(n,'krowa','krowy','krów')} × ${fmt(kg,0,2)} kg = <b>${fmt(n*kg,0)} kg</b>`; }).join(' · ')}<br><span class="cichy">Zmieniasz to na karcie ${naB.length>1?'tych grup':'tej grupy'}.</span></div>`;
+  if(naB.length) h+=`<div class="baza-info">🔗 <b>Ten TMR jedzie też do:</b> ${naB.map(x=>{ const n=x.sektory.reduce((a,s)=>a+(s.sztuki||0),0), e=x.sektory.reduce((a,s)=>a+efSzt(C.sektory[s.id]||s),0), kg=+x.baza.kgSzt||0; return `${esc(x.nazwa)} – ${n} ${odm(n,'krowa','krowy','krów')}${Math.abs(e-n)>=0.5?` (liczone na ${fmt(e,0)})`:''} × ${fmt(kg,0,2)} kg = <b>${fmt(e*kg,0)} kg</b>`; }).join(' · ')}<br><span class="cichy">Zmieniasz to na karcie ${naB.length>1?'tych grup':'tej grupy'}.</span></div>`;
   if(!bz) return h;
   const gb=grupa(bz.gid), kand=D.grupy.filter(x=>x.id!==g.id&&mozeBycBaza(x)), kg=+bz.kgSzt||0;
   const sur=D.surowce.filter(s=>s.produkt!=='stmr').sort((a,b)=>(a.kat==='obj'?0:1)-(b.kat==='obj'?0:1));
@@ -1705,9 +1706,9 @@ function blokTmr(g,C,szt){
     <div class="cichy" style="font-size:13px;margin:6px 0 8px">TMR ${esc(nazwaD(gb?.nazwa||''))} ładuje się na wóz razem z ${esc(nazwaN(gb?.nazwa||''))}. Pasze i dodatki tej grupy wsypuje się do wozu <b>po wyładowaniu ${esc(nazwaD(gb?.nazwa||''))}</b>.</div>`;
   return h;
 }
-function panelBazy(g,C,szt,P,dodKg,dodZl,paszeKg){
+function panelBazy(g,C,szt,ef,P,dodKg,dodZl,paszeKg){
   const Cg=C.grupy[g.id], gb=C.grupy[Cg?.baza?.gid], kg=Cg?.baza?.kgSzt||0, pz=Cg?.pasze||[], razem=kg+pz.reduce((a,x)=>a+x.kgSzt,0);
-  return `<div class="liczby-g"><span>Sztuk razem</span><b>${szt}</b>
+  return `<div class="liczby-g"><span>Sztuk razem</span><b>${szt}${Math.abs(ef-szt)>=0.5?` <span class="cichy" style="font-weight:600">· liczone na ${fmt(ef,0)}</span>`:''}</b>
     <span>TMR z ${esc(nazwaD(gb?.nazwa||'?'))}</span><b>${fmt(kg,0,2)} kg/szt</b>
     ${pz.map(x=>`<span>${esc(C.sur[x.s]?.nazwa||'?')}</span><b>${fmt(x.kgSzt,0,2)} kg/szt</b>`).join('')}
     ${pz.length?`<span>Razem</span><b>${fmt(razem,0,2)} kg/szt</b>`:''}
@@ -2181,7 +2182,8 @@ R.woz=()=>{
 // % dawki = zadane / plan wozu × sztuki wirtualne / realne (plan wozu jest już liczony na sztuki wirtualne albo kg na sektor).
 function naSzt(C,r,d,k){
   const s=C.sektory[r.sektorId], g=s?C.grupy[s.grupaId]:null, st=statRec(C,g?.recepturaId);
-  if(s&&g?.baza) return `TMR z ${esc(nazwaD(C.grupy[g.baza.gid]?.nazwa||'?'))} · ${s.sztuki>0?fmt((r.kg||0)/s.sztuki,1):'–'} kg na krowę`;
+  if(s&&g?.baza){ const e=efSzt(s), tz=`TMR z ${esc(nazwaD(C.grupy[g.baza.gid]?.nazwa||'?'))}`;
+    return Math.abs(e-(s.sztuki||0))>=0.5?`${tz} · liczone na ${fmt(e,0)} ${odm(Math.round(e),'krowę','krowy','krów')} (${s.sztuki} realnych)`:`${tz} · ${s.sztuki>0?fmt((r.kg||0)/s.sztuki,1):'–'} kg na krowę`; }
   if(!s||!(st.kg>0)) return '';
   const ef=efSzt(s), rozne=s.sztuki>0&&Math.abs(ef-s.sztuki)>=0.5;
   let pd='';
